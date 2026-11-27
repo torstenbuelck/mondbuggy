@@ -1,0 +1,17 @@
+# Build-Ergebnisse
+build/
+
+# Spickzettel-Archiv der Mint-Toolchain (206 MB, liegt nur lokal)
+m68k-gcc.tar.gz
+
+# Editor-Sicherungen, temporäre Dateien
+*~
+*.tmp
+
+
+# Python
+__pycache__/
+
+# Nicht von uns, nicht ins Repository (liegt nur lokal):
+# Andis Uploader: https://github.com/avg67/nkc, SW/Python_dl/dl.py
+dl.py
