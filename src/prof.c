@@ -46,7 +46,9 @@ void prof_start(void)
 {
     timer_run();
     budget = (uint16_t)(1000000UL / gfx_frame_rate());
-    if (gfx_has_vsync()) {
+    if (gfx_vsync_period()) {
+        budget = gfx_vsync_period();    /* beim Start über den Timer gemessen (gfx.c) */
+    } else if (gfx_has_vsync()) {
         /* Echte Bilddauer messen: Die Tang-Nano-GDP hat 60,3 Hz (16,58 ms), nicht genau
          * 60 – mit 16,67 ms fielen knapp verpasste Bilder nicht auf. 8 Bilder einzeln
          * (der 16-Bit-Zähler läuft nach 65 ms über). */
@@ -68,7 +70,7 @@ void prof_start(void)
 
 void prof_stop(void)
 {
-    if (prof_on && !gfx_has_timer())   /* sonst braucht ihn der Ersatztakt noch */
+    if (prof_on && !gfx_uses_timer())  /* sonst braucht ihn der Bildtakt noch */
         timer_halt();
     prof_on = false;
 }

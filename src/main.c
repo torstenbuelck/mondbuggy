@@ -819,6 +819,16 @@ int main(int argc, char **argv)
             gfx_text(380, 244, 0x11, gfx_has_vsync() ? hz : gfx_has_timer() ? "TIMER" : "SCHLEIFE");
             gfx_text(440, 244, 0x11, input_joy_name());
             gfx_text(380, 232, 0x11, perf_line);
+            if (gfx_vsync_glitches()) {
+                /* verworfene VSyncs (gfx.c): nur bei Änderung neu formatieren */
+                static uint32_t vs_shown = 0;
+                static char vs_line[20];
+                if (gfx_vsync_glitches() != vs_shown) {
+                    vs_shown = gfx_vsync_glitches();
+                    siprintf(vs_line, "VS-FEHL %lu", (unsigned long)vs_shown);
+                }
+                gfx_text(380, 220, 0x11, vs_line);
+            }
         }
         prof_mark(P_DEVTEXT);
         gfx_end_frame();
@@ -864,7 +874,18 @@ int main(int argc, char **argv)
         iprintf("Laufzeit %ld s, %ld.%ld Bilder/s (Soll %u, Bildtakt %s)\r\n", secs,
                 fps10 / 10, fps10 % 10, (unsigned)gfx_frame_rate(),
                 gfx_has_vsync() ? "VSync" : gfx_has_timer() ? "Timer" : "Schleife");
+    } else {
+        iprintf("Laufzeit unbekannt (Echtzeituhr steht?), %ld Bilder, Soll %u/s, "
+                "Bildtakt %s\r\n", frame, (unsigned)gfx_frame_rate(),
+                gfx_has_vsync() ? "VSync" : gfx_has_timer() ? "Timer" : "Schleife");
     }
+    if (gfx_vsync_period() || gfx_vsync_rejected())
+        iprintf("VSync ueber Timer: Bilddauer %u us, kuerzester Abstand %u us, "
+                "verworfen %lu%s\r\n", gfx_vsync_period(), gfx_vsync_raw_min(),
+                (unsigned long)gfx_vsync_glitches(),
+                gfx_vsync_rejected() ? " - VSync unbrauchbar, Ersatztakt" : "");
+    else if (gfx_has_vsync())
+        iprintf("VSync: Bildrate ueber die Echtzeituhr gemessen (kein FPGA-Timer)\r\n");
     if (perf_units)
         iprintf("Leistung %u %% (%u Einheiten je 100 ms, 68000 ~%u), Radierer %s\r\n",
                 perf_pct, perf_units, PERF_REF, shapes_opaque() ? "an" : "aus");

@@ -108,8 +108,8 @@ section.
 | 5–7 | as 2–4, plus the **enemy buggy**: it creeps up from behind, flashes a warning and rams. Only a jump saves you. |
 | 8 on | rounds: sections 5–7 repeat, each round a little faster |
 
-Bombs blast craters into the track, even into rocks. The horizontal shot can hit
-bombs just before they land. Rockets can be shot down with either shot.
+Bombs blast craters into the track, even into rocks. Bombs and rockets can be shot
+down with either shot; the horizontal shot only catches bombs just before they land.
 
 ### Scoring
 

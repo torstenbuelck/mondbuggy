@@ -108,9 +108,8 @@ Abschnitt ist.
 | 5–7 | wie 2–4, dazu der **feindliche Buggy**: Er schleicht sich von hinten an, blinkt zur Warnung und rammt. Nur ein Sprung rettet. |
 | ab 8 | Runden: 5–7 wiederholen sich, jede Runde etwas schneller |
 
-Bomben reißen Krater in die Strecke, auch in Felsen. Mit dem waagerechten Schuss
-lassen sich Bomben kurz vor dem Einschlag abschießen. Raketen trifft man mit beiden
-Schüssen.
+Bomben reißen Krater in die Strecke, auch in Felsen. Bomben und Raketen trifft man
+mit beiden Schüssen, Bomben mit dem waagerechten aber erst kurz vor dem Einschlag.
 
 ### Punkte
 

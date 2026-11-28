@@ -57,6 +57,26 @@ static uint16_t frame_t;         /* Timerstand am Ende des letzten Bilds */
 static uint8_t back_page;
 bool gfx_hidden;                 /* Rolle wird nicht gezeichnet (SW: HIDE) */
 static void measure_rate(void);
+static bool measure_rate_timer(void);
+
+/*
+ * VSync mit dem FPGA-Timer prüfen (seit 28.11.2026). Andi sah auf dem Tang Nano mit
+ * 68020 „50HZ“ und ein viel zu schnelles Spiel, obwohl die GDP 60,3 Hz liefert: Die
+ * Messung über die Echtzeituhr war gescheitert (Startwert 50). Ursache unbekannt –
+ * entweder stand die Uhr, oder gdp_wait_vsync kam öfter zurück als einmal je Bild.
+ * Deshalb mit FPGA-GDP: Bildrate über den Timer messen (ohne Echtzeituhr) und im Spiel
+ * jeden VSync verwerfen, der weniger als 3/4 Bilddauer nach dem letzten kommt.
+ */
+#define VS_GATE_MEASURE 10000u   /* µs: kürzer als jede echte Bilddauer (16,6/20 ms) */
+#define VS_PERIOD_MIN   14000u   /* plausible Bilddauer: 71 … 40 Hz */
+#define VS_PERIOD_MAX   25000u
+#define VS_GLITCH_MAX   2000u    /* so viele Fehlimpulse beim Messen: VSync unbrauchbar */
+static uint16_t vs_gate;         /* kürzester gültiger VSync-Abstand in µs, 0 = keine Prüfung */
+static uint16_t vs_t;            /* Timerstand beim letzten gültigen VSync */
+static uint16_t vs_period;       /* gemessene Bilddauer in µs (Timer), 0 = nicht gemessen */
+static uint16_t vs_raw_min = 0xFFFF;  /* kürzester Abstand zweier VSyncs beim Messen */
+static uint32_t vs_glitches;     /* verworfene VSyncs (beim Messen und im Spiel) */
+static bool vs_rejected;         /* VSync verworfen, Ersatztakt über den Timer */
 
 static int16_t fg_shadow = -1;      /* zuletzt geschriebene Vordergrundfarbe */
 
@@ -101,7 +121,19 @@ void gfx_init(bool color)
         set_fg(C_WHITE);
     }
     have_vsync = !ignore_vsync && gdp_probe_vsync();
-    if (have_vsync) {
+    /* Den Timer gibt es nur mit FPGA-GDP; auf originaler Hardware 0xF4–0xF6 nicht
+     * anfassen (dort hat die GDP ohnehin VSync) */
+    bool fpga = (gp_system() & GDP_FPGA) != 0;
+    if (have_vsync && fpga && timer_detect()) {
+        if (!measure_rate_timer()) {
+            have_vsync = false;     /* VSync unbrauchbar: Ersatztakt wie ohne VSync */
+            vs_rejected = true;
+            vs_gate = 0;
+            pace_timer = true;
+            frame_t = timer_read();
+            frame_rate = 60;
+        }
+    } else if (have_vsync) {
         measure_rate();
     } else {
         /* Timer nur anfassen, wenn er gebraucht wird: originale GDPs haben VSync, auf
@@ -122,7 +154,7 @@ void gfx_init(bool color)
 
 void gfx_shutdown(void)
 {
-    if (pace_timer)
+    if (gfx_uses_timer())
         timer_halt();
     gdp_style(GDP_STYLE_SOLID);
     if (color_mode) {
@@ -154,6 +186,31 @@ bool gfx_has_timer(void)
 void gfx_ignore_vsync(void)
 {
     ignore_vsync = true;
+}
+
+bool gfx_uses_timer(void)
+{
+    return pace_timer || vs_gate != 0;
+}
+
+bool gfx_vsync_rejected(void)
+{
+    return vs_rejected;
+}
+
+uint16_t gfx_vsync_period(void)
+{
+    return vs_period;
+}
+
+uint16_t gfx_vsync_raw_min(void)
+{
+    return vs_raw_min;
+}
+
+uint32_t gfx_vsync_glitches(void)
+{
+    return vs_glitches;
 }
 
 
@@ -199,6 +256,42 @@ static void measure_rate(void)
         frame_rate = (uint8_t)n;
 }
 
+/*
+ * Bildrate über den FPGA-Timer: 8 Bilddauern einzeln (der 16-Bit-Zähler läuft nach
+ * 65 ms über), VSyncs unter VS_GATE_MEASURE nach dem letzten gültigen zählen als
+ * Fehlimpuls. false = keine plausible Bilddauer (VSync nicht nutzen).
+ */
+static bool measure_rate_timer(void)
+{
+    uint32_t sum = 0;
+    gdp_wait_vsync();
+    uint16_t t = timer_read(), last = t;
+    for (uint8_t n = 0; n < 8; ) {
+        gdp_wait_vsync();
+        uint16_t now = timer_read();
+        uint16_t d = (uint16_t)(last - now);
+        if (d < vs_raw_min)
+            vs_raw_min = d;
+        last = now;
+        uint16_t e = (uint16_t)(t - now);
+        if (e < VS_GATE_MEASURE) {
+            if (++vs_glitches >= VS_GLITCH_MAX)
+                return false;
+            continue;
+        }
+        sum += e;
+        t = now;
+        n++;
+    }
+    vs_period = (uint16_t)(sum >> 3);
+    if (vs_period < VS_PERIOD_MIN || vs_period > VS_PERIOD_MAX)
+        return false;
+    frame_rate = (uint8_t)((1000000UL + vs_period / 2) / vs_period);
+    vs_gate = (uint16_t)(vs_period - vs_period / 4);
+    vs_t = t;
+    return true;
+}
+
 void gfx_begin_frame(void)
 {
     gdp_clear();
@@ -209,6 +302,17 @@ void gfx_end_frame(void)
 {
     if (have_vsync) {
         gdp_wait_vsync();
+        if (vs_gate) {
+            /* zu früher VSync = kein neues Bild: auf den nächsten warten. Dauerte das
+             * Bild über 65 ms (Zählerüberlauf), wartet es schlimmstenfalls ein Bild mehr */
+            uint16_t now = timer_read();
+            while ((uint16_t)(vs_t - now) < vs_gate) {
+                vs_glitches++;
+                gdp_wait_vsync();
+                now = timer_read();
+            }
+            vs_t = now;
+        }
     } else if (pace_timer) {
         /* Ersatztakt ohne VSync: feste Bilddauer TIMER_FRAME, unabhängig von der CPU, in
          * festem Raster (frame_t rückt je Bild genau eine Bilddauer weiter). Mehr als ein

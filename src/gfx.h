@@ -45,7 +45,12 @@ bool gfx_is_color(void);       /* nur für Statusanzeigen, nicht für Zeichenent
 bool gfx_has_vsync(void);      /* Bildtakt über VSync */
 bool gfx_has_timer(void);      /* ohne VSync: Bildtakt über den FPGA-Timer (sonst Schleife) */
 void gfx_ignore_vsync(void);   /* vor gfx_init: VSync nicht nutzen (Test des Ersatztakts, -V) */
-uint8_t gfx_frame_rate(void);  /* gemessene Bilder/s (50 oder 60), ohne VSync 50 */
+bool gfx_uses_timer(void);     /* Bildtakt braucht den FPGA-Timer (Ersatztakt oder VSync-Prüfung) */
+bool gfx_vsync_rejected(void); /* VSync gefunden, aber unplausibel: Ersatztakt über den Timer */
+uint16_t gfx_vsync_period(void);   /* Bilddauer in µs (Timer), 0 = nicht gemessen */
+uint16_t gfx_vsync_raw_min(void);  /* kürzester VSync-Abstand beim Messen in µs */
+uint32_t gfx_vsync_glitches(void); /* verworfene VSyncs (zu früh) */
+uint8_t gfx_frame_rate(void);  /* gemessene Bilder/s (50 oder 60), Ersatztakt Timer 60, Schleife 50 */
 uint8_t gfx_frame_dt(void);    /* Bilddauer in 1/300 s: 6 bei 50 Hz, 5 bei 60 Hz */
 void gfx_force_rate(uint8_t hz);  /* Messung überschreiben (Test, Option -H) */
 
