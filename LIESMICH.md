@@ -40,19 +40,6 @@ Auf schnellen Rechnern (z. B. Tang Nano 68000 FAST oder 68020) misst das Spiel b
 Start die Rechenleistung. Ab der 1,5-fachen Leistung eines 68000 mit 10 MHz verdecken
 die Gegner die Berge hinter sich. Sonst sind sie durchsichtig.
 
-## Übertragen
-
-Die Datei `BUGGY.68K` wird mit Andis RS232-Up/Downloader auf den NKC gebracht. Er
-liegt in [Andis NKC-Repository](https://github.com/avg67/nkc) unter `SW/Python_dl/`
-(`dl.py` für den PC, `rs232d` für den NKC). `dl.py` gehört nicht zu diesem Projekt;
-für `make transfer` legt man es nach `tools/dl.py`.
-
-1. Auf dem NKC `rs232d` starten (115200 Baud mit der FPGA-GDP, sonst höchstens 19200).
-2. Auf dem PC: `python3 tools/dl.py -p <Schnittstelle> -b 115200 -u BUGGY.68K`.
-   Beim Tang Nano 20K ist das unter Linux `/dev/ttyUSB1`. `make transfer` erledigt
-   beides (Bauen und Übertragen).
-3. `rs232d` mit `x` beenden. Die Datei liegt im aktuellen Laufwerk.
-
 ## Aufruf
 
 ```
@@ -170,11 +157,17 @@ mit `nkc_common` und `libnkc.a`, siehe nkcforum.de, Forum „Crosscompiler“.
 make                      # CPU=2 -> build/cpu2/buggy.68k
 make CPU=1                # 68008 / Emulator
 make TOOLCHAIN=/pfad/zu/m68k-gcc
-make transfer PORT=/dev/ttyUSB1
+make transfer PORT=/dev/ttyUSB1   # bauen und seriell übertragen, siehe unten
 make sim                  # Spiellogik ohne Grafik auf dem PC (tools/sim)
 make music                # music/theme.txt -> music/theme.vgm
 make MUSIC=andere.vgm     # andere AY-VGM als Spielmusik
 ```
+
+`make transfer` benutzt Andis RS232-Up/Downloader aus
+[Andis NKC-Repository](https://github.com/avg67/nkc), `SW/Python_dl/`: `dl.py` nach
+`tools/dl.py` legen (gehört nicht zu diesem Projekt) und vorher auf dem NKC `rs232d`
+starten (115200 Baud mit der FPGA-GDP, sonst höchstens 19200; Ende mit `x`). Die Datei
+landet im aktuellen Laufwerk.
 
 Aufbau der Quellen:
 

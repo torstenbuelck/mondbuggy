@@ -589,6 +589,22 @@ int main(int argc, char **argv)
     invul = opt.invulnerable;
     gp_clearscreen();
 
+    /* -P/-B messen mit dem FPGA-Timer (0xF4–0xF6). Ohne FPGA-GDP gibt es ihn nicht, und
+     * an diesen Ports darf nichts geschrieben werden (dort kann eine andere Karte liegen) */
+    bool no_timer = false;
+    if (opt.profile || opt.bench) {
+        if ((gp_system() & GDP_FPGA) && timer_detect()) {
+            timer_halt();               /* gfx_init/prof_start starten ihn bei Bedarf */
+        } else {
+            no_timer = true;
+            if (opt.bench) {
+                iprintf("Messlauf (-B) nicht moeglich: kein FPGA-Timer\r\n");
+                return 0;
+            }
+            opt.profile = false;
+        }
+    }
+
     bool color;
     if (opt.mode >= 0)
         color = opt.mode == 1;
@@ -892,6 +908,8 @@ int main(int argc, char **argv)
     else
         iprintf("Leistung nicht gemessen (kein FPGA-Timer), Radierer %s\r\n",
                 shapes_opaque() ? "an" : "aus");
+    if (no_timer)
+        iprintf("Zeitmessung (-P) nicht moeglich: kein FPGA-Timer\r\n");
     prof_report();
     return 0;
 }

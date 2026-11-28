@@ -40,19 +40,6 @@ On fast machines (e.g. Tang Nano 68000 FAST or 68020) the game measures the avai
 computing power at startup. From 1.5 times the speed of a 10 MHz 68000 on, enemies
 hide the mountains behind them; otherwise they are drawn transparent.
 
-## Transfer
-
-Copy `BUGGY.68K` to the NKC with Andi's RS232 up/downloader. It is in
-[Andi's NKC repository](https://github.com/avg67/nkc) under `SW/Python_dl/` (`dl.py`
-for the PC, `rs232d` for the NKC). `dl.py` is not part of this project; for `make
-transfer`, put it at `tools/dl.py`.
-
-1. On the NKC, start `rs232d` (115200 baud with the FPGA GDP, otherwise at most 19200).
-2. On the PC, run `python3 tools/dl.py -p <port> -b 115200 -u BUGGY.68K`. For the Tang
-   Nano 20K under Linux the port is `/dev/ttyUSB1`. `make transfer` builds and
-   uploads in one step.
-3. Quit `rs232d` with `x`. The file is in the current drive.
-
 ## Usage
 
 ```
@@ -168,11 +155,17 @@ with `nkc_common` and `libnkc.a`; see nkcforum.de, forum "Crosscompiler".
 make                      # CPU=2 -> build/cpu2/buggy.68k
 make CPU=1                # 68008 / emulator
 make TOOLCHAIN=/path/to/m68k-gcc
-make transfer PORT=/dev/ttyUSB1
+make transfer PORT=/dev/ttyUSB1   # build and upload serially, see below
 make sim                  # game logic without graphics on the PC (tools/sim)
 make music                # music/theme.txt -> music/theme.vgm
 make MUSIC=other.vgm      # use another AY VGM as game music
 ```
+
+`make transfer` uses Andi's RS232 up/downloader from
+[Andi's NKC repository](https://github.com/avg67/nkc), `SW/Python_dl/`: put `dl.py` at
+`tools/dl.py` (it is not part of this project) and start `rs232d` on the NKC first
+(115200 baud with the FPGA GDP, otherwise at most 19200; quit with `x`). The file
+lands in the current drive.
 
 Source layout (comments are in German):
 
