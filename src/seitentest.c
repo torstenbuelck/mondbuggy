@@ -14,7 +14,8 @@
  * Löschart wie GP-Funktion CLRINVIS (17): Radierer, 4×4-Block mit Faktor 16 = 64×64,
  * 8 × 4 Blöcke (Hinweis Andi, Forum #36; Routine im GP 68008 bei 0x6810). Seite 0 trägt links einen
  * Kasten „SEITE 0“, Seite 1 rechts „SEITE 1“. Was man in welchem Schritt sieht,
- * notieren; am Ende steht die Deutung auf dem Schirm.
+ * notieren; am Ende steht die Deutung auf dem Schirm. Mit -V nur der VSync-Test
+ * (Seitentest 4, siehe vsync_test).
  */
 #include <stdio.h>
 #include "nkc/nkc.h"
@@ -159,10 +160,162 @@ static void fill(void)
     gdp_pages(1, 0);
 }
 
-int main(void)
+/*
+ * VSync-Test (Seitentest 4, Aufruf SEITEN -V, 30.11.2026). Frage: Lässt sich ohne Uhr
+ * und ohne FPGA-Timer erkennen, dass ein Bild länger als eine Bilddauer gebraucht hat?
+ * Idee: Beim Warten auf „bereit“ steht im selben Statusregister das VSync-Bit; zählt die
+ * Warteschleife dessen Anstiege mit, sieht man verpasste VSyncs – sofern das Bit lange
+ * genug steht und die CPU in der Zeit überhaupt nach der GDP fragt.
+ *  A) Länge des VSync-Bits: über 50 Bilder alle Statusabfragen und die mit VSync zählen.
+ *  B) Striche (200 Punkte) je Bild, Anstiege nur in der Warteschleife gezählt.
+ *  C) Ab dem Ende eines VSync k Striche (50 … 310 % eines Bildes) zeichnen, je 20 Mal:
+ *     wie viele Anstiege sah die Warteschleife? Erwartet 0 unter 100 %, 1 bis 200 %,
+ *     2 darüber. Zweite Hälfte mit einer Rechenpause ohne GDP-Zugriff (~3 ms, wie die
+ *     Logik im Spiel) an wechselnder Stelle – fällt der VSync hinein, wird er verpasst.
+ */
+static uint8_t vs_last;
+static uint16_t vs_rises;
+static volatile uint16_t ram_dummy;
+
+static inline void wait_watch(void)
+{
+    uint8_t s;
+    do {
+        s = GDP_REG(GDP_R_CMD);
+        if (s & (uint8_t)~vs_last & GDP_ST_VSYNC)
+            vs_rises++;
+        vs_last = s;
+    } while (!(s & GDP_ST_READY));
+}
+
+static void line_w(uint8_t y)
+{
+    wait_watch();
+    GDP_REG(GDP_R_XH) = 0;
+    GDP_REG(GDP_R_XL) = 20;
+    GDP_REG(GDP_R_YH) = 0;
+    GDP_REG(GDP_R_YL) = y;
+    GDP_REG(GDP_R_DELTAX) = 200;
+    GDP_REG(GDP_R_CMD) = 0x10;
+}
+
+/* bis zum Ende des nächsten VSync warten, Zähler auf null */
+static void sync_fall(void)
+{
+    gdp_wait();
+    while (GDP_REG(GDP_R_CMD) & GDP_ST_VSYNC) {}
+    while (!(GDP_REG(GDP_R_CMD) & GDP_ST_VSYNC)) {}
+    while (GDP_REG(GDP_R_CMD) & GDP_ST_VSYNC) {}
+    vs_last = 0;
+    vs_rises = 0;
+}
+
+/* Pause ohne GDP-Zugriff, etwa so lang wie n Statusabfragen */
+static void cpu_pause(uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++)
+        (void)ram_dummy;
+}
+
+static void vsync_test(void)
+{
+    gdp_pages(1, 0);
+    gdp_clear();
+
+    /* A) Länge des VSync-Bits */
+    uint32_t tot = 0, hi = 0, run = 0, run_min = 0xFFFFFFFFUL, run_max = 0;
+    uint32_t fr = 0, fr_min = 0xFFFFFFFFUL, fr_max = 0;
+    uint16_t edges = 0;
+    gdp_wait();
+    while (GDP_REG(GDP_R_CMD) & GDP_ST_VSYNC) {}
+    while (!(GDP_REG(GDP_R_CMD) & GDP_ST_VSYNC)) {}
+    uint8_t last = GDP_ST_VSYNC;
+    while (edges < 50) {
+        uint8_t v = GDP_REG(GDP_R_CMD) & GDP_ST_VSYNC;
+        tot++;
+        fr++;
+        if (v) {
+            hi++;
+            run++;
+            if (!last) {
+                edges++;
+                if (fr < fr_min) fr_min = fr;
+                if (fr > fr_max) fr_max = fr;
+                fr = 0;
+            }
+        } else if (last) {
+            if (run < run_min) run_min = run;
+            if (run > run_max) run_max = run;
+            run = 0;
+        }
+        last = v;
+    }
+
+    /* B) Striche je Bild (über 10 Bilder) */
+    sync_fall();
+    uint16_t lines = 0;
+    while (vs_rises < 10 && lines < 60000)
+        line_w((uint8_t)(10 + (lines++ & 127)));
+    uint16_t lpf = (uint16_t)(lines / 10);
+
+    /* C) Erkennung je Arbeitsdauer */
+    static const uint16_t pct[8] = { 50, 90, 110, 150, 190, 210, 290, 310 };
+    uint8_t hist[2][8][4];
+    uint32_t pause = tot / 50 * 3 / 20;         /* ~3 ms bei 50 Hz */
+    for (uint8_t g = 0; g < 2; g++)
+        for (uint8_t f = 0; f < 8; f++) {
+            uint16_t k = (uint16_t)((uint32_t)lpf * pct[f] / 100);
+            for (uint8_t h = 0; h < 4; h++)
+                hist[g][f][h] = 0;
+            for (uint8_t t = 0; t < 20; t++) {
+                uint16_t at = g ? (uint16_t)((uint32_t)k * t / 20) : 0xFFFF;
+                sync_fall();
+                for (uint16_t i = 0; i < k; i++) {
+                    if (i == at)
+                        cpu_pause(pause);
+                    line_w((uint8_t)(10 + (i & 127)));
+                }
+                wait_watch();
+                hist[g][f][vs_rises > 3 ? 3 : vs_rises]++;
+            }
+        }
+
+    gdp_pages(0, 0);
+    gdp_clear();
+    gdp_pages(1, 1);
+    gdp_clear();
+    gdp_pages(0, 0);
+    gp_clearscreen();
+    uint32_t ppf = tot / 50;
+    iprintf("Seitentest 4 (VSync), CPU=%d\r\n", CPU);
+    iprintf("A) Statusabfragen je Bild %lu (min %lu, max %lu), davon VSync %lu\r\n",
+            (unsigned long)ppf, (unsigned long)fr_min, (unsigned long)fr_max,
+            (unsigned long)(hi / 50));
+    iprintf("   VSync-Bit je Bild min %lu, max %lu Abfragen = ca. %lu us bei 50 Hz\r\n",
+            (unsigned long)run_min, (unsigned long)run_max,
+            (unsigned long)(ppf ? hi / 50 * 20000UL / ppf : 0));
+    iprintf("B) Striche (200 Punkte) je Bild: %u\r\n", lpf);
+    iprintf("C) Anstiege gesehen (0/1/2/3+), je 20 Laeufe\r\n");
+    iprintf("   Arbeit  ohne Pause      mit Pause ca. 3 ms\r\n");
+    for (uint8_t f = 0; f < 8; f++)
+        iprintf("   %3u%%   %2u %2u %2u %2u     %2u %2u %2u %2u\r\n", pct[f],
+                hist[0][f][0], hist[0][f][1], hist[0][f][2], hist[0][f][3],
+                hist[1][f][0], hist[1][f][1], hist[1][f][2], hist[1][f][3]);
+    iprintf("   Erwartet: unter 100%% 0, 110-190%% 1, 210-290%% 2, 310%% 3\r\n");
+}
+
+int main(int argc, char **argv)
 {
     gp_clearscreen();
     gdp_init();
+
+    /* argv[0] enthält die Parameter (crt0/JADOS) */
+    for (int a = 0; a < argc; a++)
+        for (const char *c = argv[a]; c && *c; c++)
+            if (c[0] == '-' && (c[1] == 'V' || c[1] == 'v')) {
+                vsync_test();
+                return 0;
+            }
 
     static const char *const names[5] = {
         "0x04", "0x06", "CTRL1 Bit 2 + 0x04", "CTRL1 Bit 2 + 0x06 (wie GP)",
