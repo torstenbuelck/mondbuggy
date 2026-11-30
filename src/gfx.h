@@ -57,6 +57,15 @@ void gfx_force_rate(uint8_t hz);  /* Messung überschreiben (Test, Option -H) */
 void gfx_begin_frame(void);    /* Rückseite wählen und löschen */
 void gfx_end_frame(void);      /* auf Bild warten, Seiten tauschen */
 
+/*
+ * Seite löschen auf originaler GDP: Radieren statt Löschbefehl (nur mit GDP_REC).
+ * gfx_erase_mode vor gfx_init: -1 nie (-K), 1 immer (-W, auch FPGA-GDP), 0 automatisch.
+ */
+void gfx_erase_mode(int8_t m);
+bool gfx_erasing(void);
+uint16_t gfx_erase_log_max(void);
+uint32_t gfx_erase_clears(void);
+
 void gfx_role(gfx_role_t role);
 void gfx_line(int16_t x0, int16_t y0, int16_t x1, int16_t y1);   /* mit Clipping */
 void gfx_text(int16_t x, int16_t y, uint8_t size, const char *s);

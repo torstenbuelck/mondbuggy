@@ -74,6 +74,7 @@ typedef struct {
     long force_hz;      /* -H<n>: Bildrate vorgeben statt messen (0 = messen) */
     bool no_vsync;      /* -V: Ersatztakt statt VSync */
     int  opaque;        /* Radierer: 1 erzwingen (-R), -1 aus (-O), 0 nach Eichung */
+    int  erase;         /* Seite radieren statt löschen: 1 (-W), -1 (-K), 0 automatisch */
     bool title;         /* -T */
     long start_sec;     /* -L<n>: in Abschnitt n beginnen (0/1 = vorn, 2 = Kreisel, …) */
     bool invulnerable;  /* -U */
@@ -154,6 +155,8 @@ static options_t parse_args(int argc, char **argv)
         case 'V': o.no_vsync = true; break;
         case 'R': o.opaque = 1; break;
         case 'O': o.opaque = -1; break;
+        case 'W': o.erase = 1; break;
+        case 'K': o.erase = -1; break;
         default: break;
         }
     }
@@ -444,9 +447,20 @@ static void draw_restart(void)
 #define PERF_REF    50      /* Einheiten je 100 ms auf dem 68000 @ 10 MHz (Tang Nano,
                              * gemessen 27.11.2026; geschätzt waren 70) */
 #define PERF_OPAQUE 150     /* Radierer ab 150 % davon */
+/*
+ * Oder: Die GDP löscht eine Seite so schnell, dass die CPU kaum auf sie wartet. Andis
+ * ältere GDP-FPGA-Karte (SRAM) an einem 68000 @ 10 MHz (Forum #56, 30.11.2026, mit -R):
+ * Löschen-Warten 0,5 statt ~2,7 ms je Bild wie am Tang Nano (SDRAM, Löschen 4,2 ms),
+ * mit Radierer 0 Bilder über dem Budget. Das gesparte Warten deckt den Radierer
+ * (~1 ms im Mittel, ~1,5 ms Spitze). Grenze zwischen geschätzt ~2,2 und 4,2 ms.
+ */
+#define PERF_FAST_CLS 90    /* ab 90 % Leistung … */
+#define CLS_FAST_US   3200  /* … und Löschdauer bis 3,2 ms */
+#define CLS_PROBES    4     /* Löschen so oft messen (Mittelwert) */
 
 static uint16_t perf_units;         /* gemessen, 0 = nicht gemessen */
 static uint16_t perf_pct;           /* in % von PERF_REF */
+static uint16_t cls_us;             /* Dauer „Seite löschen“ in µs, 0 = nicht gemessen */
 
 static void speed_probe(void)
 {
@@ -471,11 +485,26 @@ static void speed_probe(void)
         t = now;
         n++;
     }
+    /* Löschdauer; das erste Löschen räumt zugleich die Probe von der Seite */
+    uint32_t cls = 0;
+    for (uint8_t i = 0; i < CLS_PROBES; i++) {
+        t = timer_read();
+        gdp_clear();
+        gdp_wait();
+        cls += (uint16_t)(t - timer_read());
+    }
     if (!was_running)
         timer_halt();                       /* -P startet ihn bei Bedarf neu */
-    gdp_clear();                            /* Probe von der unsichtbaren Seite */
+    cls_us = (uint16_t)(cls / CLS_PROBES);
     perf_units = (uint16_t)((uint32_t)n * 100000UL / el);
     perf_pct = (uint16_t)((uint32_t)perf_units * 100UL / PERF_REF);
+}
+
+/* Radierer ohne -R/-O: schnelle CPU oder schnell löschende GDP */
+static bool opaque_auto(void)
+{
+    return perf_pct >= PERF_OPAQUE ||
+           (perf_pct >= PERF_FAST_CLS && cls_us && cls_us <= CLS_FAST_US);
 }
 
 static void draw_title(long st)
@@ -616,6 +645,7 @@ int main(int argc, char **argv)
 
     if (opt.no_vsync)
         gfx_ignore_vsync();
+    gfx_erase_mode((int8_t)opt.erase);
     gfx_init(color);
     if (opt.force_hz)
         gfx_force_rate((uint8_t)opt.force_hz);
@@ -629,7 +659,7 @@ int main(int argc, char **argv)
     }
     /* vor prof_start: die Eichung benutzt den Timer selbst */
     speed_probe();
-    shapes_set_opaque(opt.opaque > 0 || (opt.opaque == 0 && perf_pct >= PERF_OPAQUE));
+    shapes_set_opaque(opt.opaque > 0 || (opt.opaque == 0 && opaque_auto()));
     snd_init();
     snd_music(!opt.silent);
     input_init(opt.joy, PORT_IOE_A);
@@ -647,9 +677,10 @@ int main(int argc, char **argv)
         prof_start();
     }
 
-    char perf_line[24];
+    char perf_line[28];
     if (perf_units)
-        siprintf(perf_line, "LEISTUNG %u%%%s", perf_pct, shapes_opaque() ? " R" : "");
+        siprintf(perf_line, "LEISTUNG %u%% L%u.%u%s", perf_pct, cls_us / 1000,
+                 (cls_us % 1000) / 100, shapes_opaque() ? " R" : "");
     else
         strcpy(perf_line, shapes_opaque() ? "RADIERER" : "");
 
@@ -903,11 +934,19 @@ int main(int argc, char **argv)
     else if (gfx_has_vsync())
         iprintf("VSync: Bildrate ueber die Echtzeituhr gemessen (kein FPGA-Timer)\r\n");
     if (perf_units)
-        iprintf("Leistung %u %% (%u Einheiten je 100 ms, 68000 ~%u), Radierer %s\r\n",
-                perf_pct, perf_units, PERF_REF, shapes_opaque() ? "an" : "aus");
+        iprintf("Leistung %u %% (%u Einheiten je 100 ms, 68000 ~%u), Radierer %s\r\n"
+                "Loeschdauer je Seite %u us (schnell bis %u us)\r\n", perf_pct,
+                perf_units, PERF_REF, shapes_opaque() ? "an" : "aus", cls_us,
+                CLS_FAST_US);
     else
         iprintf("Leistung nicht gemessen (kein FPGA-Timer), Radierer %s\r\n",
                 shapes_opaque() ? "an" : "aus");
+    if (gfx_erasing())
+        iprintf("Seite radieren statt loeschen: Protokoll bis %u Byte, %lu mal geloescht\r\n",
+                gfx_erase_log_max(), (unsigned long)gfx_erase_clears());
+    else
+        iprintf("Seite loeschen%s%s\r\n", gdp_clear_dark() ? " mit Bild aus" : "",
+                GDP_REC ? "" : " (Radieren nicht eingebaut: make REC=1)");
     if (no_timer)
         iprintf("Zeitmessung (-P) nicht moeglich: kein FPGA-Timer\r\n");
     prof_report();

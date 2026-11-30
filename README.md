@@ -36,9 +36,15 @@ The Tang Nano's 68020 build decodes I/O addresses like the 68000, so the normal
 binary (`CPU=2`) is the right one there. `CPU=4` is only for a real 68020 card and has
 not been tried on hardware yet.
 
+An FPGA GDP (e.g. a Tang Nano used as a GDP card in a real NKC) is recognised through
+the operating system's setting: DIL switch 6 (0x40) on the KEY card must be on. Otherwise
+the game treats it like an original GDP.
+
 On fast machines (e.g. Tang Nano 68000 FAST or 68020) the game measures the available
 computing power at startup. From 1.5 times the speed of a 10 MHz 68000 on, enemies
-hide the mountains behind them; otherwise they are drawn transparent.
+hide the mountains behind them. The same applies to a 10 MHz 68000 if the GDP-FPGA
+clears a page in 3.2 ms or less (e.g. older GDP-FPGA cards with SRAM). Otherwise
+enemies are drawn transparent.
 
 ## Usage
 
@@ -138,6 +144,7 @@ If the file cannot be written, the table is kept only until the program ends.
 | `-H<n>` | assume frame rate n (50/60) instead of measuring it |
 | `-R` / `-O` | force or disable enemies hiding the mountains |
 | `-V` | ignore VSync (tests the fallback frame timing via the FPGA timer) |
+| `-W` / `-K` | original GDP: erase the last picture instead of clearing the page (`-W` forces it, also on the FPGA GDP; `-K` clears with the picture switched off, flickers). Built in with `REC=1`. |
 
 After a game, a summary is printed on the console: score, statistics, frame rate and
 measured performance. Example of a test without any input: `BUGGY -M -S -A -F2500`.
@@ -154,6 +161,7 @@ with `nkc_common` and `libnkc.a`; see nkcforum.de, forum "Crosscompiler".
 ```
 make                      # CPU=2 -> build/cpu2/buggy.68k
 make CPU=1                # 68008 / emulator
+make CPU=2 REC=1          # 68000 with original GDP (experimental) -> build/cpu2r
 make TOOLCHAIN=/path/to/m68k-gcc
 make transfer PORT=/dev/ttyUSB1   # build and upload serially, see below
 make sim                  # game logic without graphics on the PC (tools/sim)

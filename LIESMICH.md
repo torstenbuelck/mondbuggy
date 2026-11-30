@@ -36,9 +36,15 @@ Die 68020-Fassung des Tang Nano spricht die Ein-/Ausgabe wie der 68000 an. Dort 
 also das normale Programm (`CPU=2`) richtig. `CPU=4` gilt nur für eine echte
 68020-Karte. Diese Fassung ist bisher nicht auf Hardware erprobt.
 
+Eine FPGA-GDP (z. B. ein Tang Nano als GDP-Karte in einem echten NKC) erkennt das Spiel
+über die Einstellung des Grundprogramms: DIL-Schalter 6 (0x40) auf der KEY-Karte muss an
+sein. Sonst behandelt es sie wie eine originale GDP.
+
 Auf schnellen Rechnern (z. B. Tang Nano 68000 FAST oder 68020) misst das Spiel beim
 Start die Rechenleistung. Ab der 1,5-fachen Leistung eines 68000 mit 10 MHz verdecken
-die Gegner die Berge hinter sich. Sonst sind sie durchsichtig.
+die Gegner die Berge hinter sich. Das gilt auch für einen 68000 mit 10 MHz, wenn die
+GDP-FPGA eine Seite in höchstens 3,2 ms löscht (z. B. ältere GDP-FPGA-Karten mit SRAM).
+Sonst sind die Gegner durchsichtig.
 
 ## Aufruf
 
@@ -138,6 +144,7 @@ Lässt sich die Datei nicht schreiben, gilt die Liste nur bis zum Programmende.
 | `-H<n>` | Bildrate n (50/60) vorgeben statt messen |
 | `-R` / `-O` | Gegner verdecken die Berge erzwingen bzw. abschalten |
 | `-V` | VSync nicht nutzen (Ersatztakt über den FPGA-Timer testen) |
+| `-W` / `-K` | originale GDP: letztes Bild radieren statt die Seite zu löschen (`-W` erzwingt es, auch mit FPGA-GDP; `-K` löscht mit abgeschaltetem Bild, flackert). Eingebaut mit `REC=1`. |
 
 Nach dem Spiel steht auf der Konsole eine Endmeldung mit Punkten, Statistik,
 Bildrate und gemessener Leistung. Beispiel für einen Test ohne Eingaben:
@@ -156,6 +163,7 @@ mit `nkc_common` und `libnkc.a`, siehe nkcforum.de, Forum „Crosscompiler“.
 ```
 make                      # CPU=2 -> build/cpu2/buggy.68k
 make CPU=1                # 68008 / Emulator
+make CPU=2 REC=1          # 68000 mit originaler GDP (Versuch) -> build/cpu2r
 make TOOLCHAIN=/pfad/zu/m68k-gcc
 make transfer PORT=/dev/ttyUSB1   # bauen und seriell übertragen, siehe unten
 make sim                  # Spiellogik ohne Grafik auf dem PC (tools/sim)

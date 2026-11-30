@@ -4,9 +4,11 @@
 #
 #   make                 CPU=2 (68000, Tang Nano)  -> build/cpu2/buggy.68k
 #   make CPU=1           68008 (Emulator)          -> build/cpu1/buggy.68k
+#   make CPU=2 REC=1     68000 mit originaler GDP  -> build/cpu2r/buggy.68k
 #   make emu             CPU=1 bauen, BUGGY.68K und IOETEST.68K ins Emulator-Image
 #   make ioetest         Diagnoseprogramm für die IOE-Ports (build/cpuN/ioetest.68k)
 #   make formen          Probebild der geplanten Gegner (build/cpuN/formen.68k)
+#   make seiten          Seitentest für echte GDPs (build/cpuN/seiten.68k)
 #   make transfer-formen CPU=2 bauen und FORMEN.68K zum NKC
 #   make transfer        CPU=2 bauen und per dl.py zum NKC (rs232d muss dort laufen)
 #   make music           music/theme.txt -> music/theme.vgm (eigene Komposition)
@@ -33,8 +35,25 @@ OBJCOPY = $(PREFIX)objcopy
 OBJDUMP = $(PREFIX)objdump
 SIZE    = $(PREFIX)size
 
+# REC=1: Seiten radieren statt löschen (originale GDP, siehe gdp.h). Standard bei CPU=1
+# (68008, nur originale GDP); CPU=2 ohne, weil jedes Mitschreiben auf dem Tang Nano Zeit
+# kostet – make CPU=2 REC=1 baut nach build/cpu2r (echter 68000 mit originaler GDP).
+ifeq ($(CPU),1)
+  REC ?= 1
+else
+  REC ?= 0
+endif
+
 TARGET  = buggy
 BUILD   = build/cpu$(CPU)
+ifeq ($(CPU)$(REC),10)
+  BUILD = build/cpu1n
+endif
+ifneq ($(CPU),1)
+  ifeq ($(REC),1)
+    BUILD = build/cpu$(CPU)r
+  endif
+endif
 OBJDIR  = $(BUILD)/obj
 
 ifeq ($(CPU),4)
@@ -44,7 +63,7 @@ else
 endif
 
 CFLAGS  = -O2 $(CPUFLAGS) -Wall -Wextra -fomit-frame-pointer -nostartfiles -std=gnu99 \
-          -Dndrcomp -DUSE_JADOS -DCPU=$(CPU) -I$(NKC_COMMON) -Isrc
+          -Dndrcomp -DUSE_JADOS -DCPU=$(CPU) -DGDP_REC=$(REC) -I$(NKC_COMMON) -Isrc
 # rm_ram1.ld verlangt STARTUP(obj/crt0.o) -> über -L$(BUILD) gefunden
 LDFLAGS = -T $(NKC_COMMON)rm_ram1.ld -L$(BUILD) -Wl,-Map,$(BUILD)/$(TARGET).map
 
@@ -55,7 +74,7 @@ OBJS = $(patsubst src/%.c,$(OBJDIR)/%.o,$(SRCS)) $(OBJDIR)/music.o
 MUSIC_C = build/music_$(basename $(notdir $(MUSIC))).c
 HDRS = $(wildcard src/*.h)
 
-.PHONY: all clean emu transfer transfer-ioetest transfer-formen music ioetest formen sim
+.PHONY: all clean emu transfer transfer-ioetest transfer-formen music ioetest formen seiten sim
 
 all: $(BUILD)/$(TARGET).68k
 
@@ -91,6 +110,14 @@ ioetest: $(BUILD)/ioetest.68k
 $(BUILD)/ioetest.elf: $(IOETEST_OBJS) $(OBJDIR)/crt0.o
 	$(CC) $(CFLAGS) -T $(NKC_COMMON)rm_ram1.ld -L$(BUILD) -Wl,-Map,$(BUILD)/ioetest.map -o $@ $(IOETEST_OBJS)
 	$(SIZE) $@
+
+# Seitentest SEITEN (Seitenumschaltung und Löschbefehl auf echter GDP)
+SEITEN_OBJS = $(OBJDIR)/seitentest.o $(OBJDIR)/gdp.o
+
+seiten: $(BUILD)/seiten.68k
+
+$(BUILD)/seiten.elf: $(SEITEN_OBJS) $(OBJDIR)/crt0.o
+	$(CC) $(CFLAGS) -T $(NKC_COMMON)rm_ram1.ld -L$(BUILD) -Wl,-Map,$(BUILD)/seiten.map -o $@ $(SEITEN_OBJS)
 
 # Probebild der Gegnerformen FORMEN
 FORMEN_OBJS = $(OBJDIR)/formen.o $(OBJDIR)/shapes.o $(OBJDIR)/gfx.o $(OBJDIR)/gdp.o $(OBJDIR)/timer.o $(OBJDIR)/input.o

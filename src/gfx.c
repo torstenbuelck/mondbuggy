@@ -78,6 +78,23 @@ static uint16_t vs_raw_min = 0xFFFF;  /* kürzester Abstand zweier VSyncs beim M
 static uint32_t vs_glitches;     /* verworfene VSyncs (beim Messen und im Spiel) */
 static bool vs_rejected;         /* VSync verworfen, Ersatztakt über den Timer */
 
+/*
+ * Radieren statt Löschen (originale GDP, GDP_REC): Jede Seite hat ein Protokoll ihrer
+ * GDP-Befehle (gdp.h). Vor dem nächsten Bild auf dieser Seite wird es mit dem Radierer
+ * abgespielt – das löscht genau das Gezeichnete, bei sichtbarem Bild und ohne die ~24 ms
+ * des Löschbefehls. log_end = 0: Protokoll unbrauchbar (übergelaufen), Seite löschen.
+ */
+#if GDP_REC
+#define LOG_SIZE 4096u              /* Emulator 29.11.2026: höchstens ~1,1 KB je Bild */
+static uint8_t page_log[2][LOG_SIZE];
+static uint8_t *log_end[2];
+static uint16_t log_max;            /* längstes Protokoll (Byte) */
+static uint32_t log_clears;         /* Bilder mit Löschen statt Radieren */
+#endif
+static bool rec_on;                 /* Radieren statt Löschen */
+static int8_t rec_mode;             /* -K: -1 aus, -W: 1 erzwingen, 0 automatisch */
+static void vs_fast(int16_t x, int16_t y, const gfx_vshape_t *s);
+
 static int16_t fg_shadow = -1;      /* zuletzt geschriebene Vordergrundfarbe */
 
 static void set_fg(uint8_t c)
@@ -150,7 +167,82 @@ void gfx_init(bool color)
     gdp_pages(1, 0);
     gdp_clear();
     back_page = 1;
+#if GDP_REC
+    rec_on = rec_mode > 0 || (rec_mode == 0 && gdp_clear_dark());
+    log_end[0] = page_log[0];       /* beide Seiten leer */
+    log_end[1] = page_log[1];
+#endif
 }
+
+void gfx_erase_mode(int8_t m)
+{
+    rec_mode = m;
+}
+
+bool gfx_erasing(void)
+{
+    return rec_on;
+}
+
+uint16_t gfx_erase_log_max(void)
+{
+#if GDP_REC
+    return log_max;
+#else
+    return 0;
+#endif
+}
+
+uint32_t gfx_erase_clears(void)
+{
+#if GDP_REC
+    return log_clears;
+#else
+    return 0;
+#endif
+}
+
+#if GDP_REC
+/* Protokoll mit dem Radierer abspielen (Einträge siehe gdp.h) */
+static void erase_log(const uint8_t *p, const uint8_t *e)
+{
+    uint8_t c2 = gdp_get_ctrl2();
+    gdp_set_ctrl2((uint8_t)(c2 & ~0x03));  /* durchgezogen radieren (gdp.h) */
+    gdp_cmd(GDP_C_ERASER);
+    while (p < e) {
+        uint8_t c = *p++;
+        if (c >= 0x20) {                    /* Zeichen */
+            gdp_wait();
+            GDP_REG(GDP_R_CMD) = c;
+        } else if (c >= 0x10) {             /* Vektor */
+            gdp_wait();
+            GDP_REG(GDP_R_DELTAX) = p[0];
+            GDP_REG(GDP_R_DELTAY) = p[1];
+            GDP_REG(GDP_R_CMD) = c;
+            p += 2;
+        } else if (c == GDP_L_MOVE) {
+            gdp_wait();
+            GDP_REG(GDP_R_XH) = p[0];
+            GDP_REG(GDP_R_XL) = p[1];
+            GDP_REG(GDP_R_YH) = p[2];
+            GDP_REG(GDP_R_YL) = p[3];
+            p += 4;
+        } else if (c == GDP_L_SHAPE) {
+            const gfx_vshape_t *sh = (const gfx_vshape_t *)(uintptr_t)
+                (((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint16_t)p[2] << 8) | p[3]);
+            int16_t x = (int16_t)(((uint16_t)p[4] << 8) | p[5]);
+            int16_t y = (int16_t)(((uint16_t)p[6] << 8) | p[7]);
+            vs_fast(x, y, sh);
+            p += 8;
+        } else {                            /* Zeichengröße */
+            gdp_wait();
+            GDP_REG(GDP_R_CSIZE) = *p++;
+        }
+    }
+    gdp_cmd(GDP_C_PEN);
+    gdp_set_ctrl2(c2);
+}
+#endif
 
 void gfx_shutdown(void)
 {
@@ -294,12 +386,35 @@ static bool measure_rate_timer(void)
 
 void gfx_begin_frame(void)
 {
-    gdp_clear();
     gfx_fast = false;
+#if GDP_REC
+    if (rec_on) {
+        uint8_t *b = page_log[back_page];
+        if (log_end[back_page]) {
+            erase_log(b, log_end[back_page]);
+        } else {
+            gdp_clear();
+            log_clears++;
+        }
+        gdp_rp = b;
+        gdp_rend = b + LOG_SIZE - GDP_L_ROOM;
+        return;
+    }
+#endif
+    gdp_clear();
 }
 
 void gfx_end_frame(void)
 {
+#if GDP_REC
+    if (rec_on) {
+        uint8_t *b = page_log[back_page], *e = gdp_rp;
+        log_end[back_page] = e < gdp_rend ? e : 0;  /* übergelaufen: nächstes Mal löschen */
+        if ((uint16_t)(e - b) > log_max)
+            log_max = (uint16_t)(e - b);
+        gdp_rp = gdp_rend = 0;
+    }
+#endif
     if (have_vsync) {
         gdp_wait_vsync();
         if (vs_gate) {
@@ -566,6 +681,37 @@ static void vs_slow(int16_t x, int16_t y, const gfx_vshape_t *s)
     }
 }
 
+/* Vektorform ganz im Bild ausgeben, ohne Mitschreiben (auch beim Radieren) */
+static void vs_fast(int16_t x, int16_t y, const gfx_vshape_t *s)
+{
+    const uint8_t *p = s->d, *e = p + s->len;
+#if CPU == 1
+    int16_t cx = x, cy = y;         /* Emulator: Stift bei jedem Vektor setzen */
+#endif
+    while (p < e) {
+        uint8_t c = *p++;
+        if (!c) {
+            int16_t mx = x + (int8_t)p[0], my = y + (int8_t)p[1];
+            p += 2;
+            gdp_moveto_nr(mx, my);
+#if CPU == 1
+            cx = mx;
+            cy = my;
+#endif
+        } else {
+            uint8_t a = *p++, b = *p++;
+#if CPU == 1
+            gdp_vec_nr(cx, cy, a, b, c);
+            int8_t sx = vs_sx[c & 7], sy = vs_sy[c & 7];
+            cx += sx < 0 ? -(int16_t)a : sx ? a : 0;
+            cy += sy < 0 ? -(int16_t)b : sy ? b : 0;
+#else
+            gdp_vec_nr(0, 0, a, b, c);
+#endif
+        }
+    }
+}
+
 void gfx_vs_draw(int16_t x, int16_t y, const gfx_vshape_t *s)
 {
     if (gfx_hidden)
@@ -582,32 +728,23 @@ void gfx_vs_draw(int16_t x, int16_t y, const gfx_vshape_t *s)
         vs_slow(x, y, s);
         return;
     }
-    const uint8_t *p = s->d, *e = p + s->len;
-#if CPU == 1
-    int16_t cx = x, cy = y;         /* Emulator: Stift bei jedem Vektor setzen */
-#endif
-    while (p < e) {
-        uint8_t c = *p++;
-        if (!c) {
-            int16_t mx = x + (int8_t)p[0], my = y + (int8_t)p[1];
-            p += 2;
-            gdp_moveto(mx, my);
-#if CPU == 1
-            cx = mx;
-            cy = my;
-#endif
-        } else {
-            uint8_t a = *p++, b = *p++;
-#if CPU == 1
-            gdp_vec(cx, cy, a, b, c);
-            int8_t sx = vs_sx[c & 7], sy = vs_sy[c & 7];
-            cx += sx < 0 ? -(int16_t)a : sx ? a : 0;
-            cy += sy < 0 ? -(int16_t)b : sy ? b : 0;
-#else
-            gdp_vec(0, 0, a, b, c);
-#endif
-        }
+#if GDP_REC
+    uint8_t *r = gdp_rp;                /* ganze Form als ein Protokolleintrag */
+    if (r < gdp_rend) {
+        uint32_t a = (uint32_t)(uintptr_t)s;
+        r[0] = GDP_L_SHAPE;
+        r[1] = (uint8_t)(a >> 24);
+        r[2] = (uint8_t)(a >> 16);
+        r[3] = (uint8_t)(a >> 8);
+        r[4] = (uint8_t)a;
+        r[5] = (uint8_t)((uint16_t)x >> 8);
+        r[6] = (uint8_t)x;
+        r[7] = (uint8_t)((uint16_t)y >> 8);
+        r[8] = (uint8_t)y;
+        gdp_rp = r + 9;
     }
+#endif
+    vs_fast(x, y, s);
     gfx_px = x + s->cx;
     gfx_py = y + s->cy;
     gfx_fast = true;                /* Stift steht auf dem Endpunkt, im Bild */
@@ -754,8 +891,8 @@ void gfx_mask_erase(int16_t x, int16_t y, const gfx_mask_t *m)
             if (xa > xb)
                 continue;
         }
-        gdp_moveto(xa, sy);
-        gdp_vec(xa, sy, (uint8_t)(xb - xa), 0, 0x10);
+        gdp_moveto_nr(xa, sy);             /* Radierstriche nicht ins Protokoll */
+        gdp_vec_nr(xa, sy, (uint8_t)(xb - xa), 0, 0x10);
     }
     gdp_cmd(GDP_C_PEN);
     gdp_style(style);
