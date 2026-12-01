@@ -11,6 +11,16 @@ original work. The game's on-screen texts are in German.
 
 *Deutsche Fassung: [LIESMICH.md](LIESMICH.md)*
 
+| | |
+|---|---|
+| ![Title screen](docs/screenshots/title.png) | ![Flagship firing a rocket](docs/screenshots/flagship.png) |
+| Title screen | Section 4: the flagship fires a rocket |
+| ![Jumping over the enemy buggy](docs/screenshots/rammer.png) | ![Black and white](docs/screenshots/mono.png) |
+| Section 6: jumping over the ramming enemy buggy | The same game in black and white (original GDP) |
+
+Screenshots from the emulator of Andi's Tang Nano NKC. Demo video:
+[youtu.be/QFtpQ30_fPA](https://youtu.be/QFtpQ30_fPA)
+
 ## Requirements
 
 - NKC with a **68000** running **JADOS** (3.50) and Grundprogramm 7.10

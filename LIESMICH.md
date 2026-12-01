@@ -11,6 +11,16 @@ Strecke und Musik sind eigene Arbeit.
 
 *English version: [README.md](README.md)*
 
+| | |
+|---|---|
+| ![Titelbild](docs/screenshots/title.png) | ![Flaggschiff schießt eine Rakete](docs/screenshots/flagship.png) |
+| Titelbild | Abschnitt 4: Das Flaggschiff schießt eine Rakete |
+| ![Sprung über den feindlichen Buggy](docs/screenshots/rammer.png) | ![Schwarzweiß](docs/screenshots/mono.png) |
+| Abschnitt 6: Sprung über den rammenden feindlichen Buggy | Dasselbe Spiel in Schwarzweiß (originale GDP) |
+
+Bilder aus dem Emulator von Andis Tang-Nano-NKC. Video der Vorführung:
+[youtu.be/QFtpQ30_fPA](https://youtu.be/QFtpQ30_fPA)
+
 ## Was man braucht
 
 - NKC mit **68000** unter **JADOS** (3.50) und dem Grundprogramm 7.10
