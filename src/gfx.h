@@ -40,6 +40,9 @@ typedef enum {
 bool gfx_detect_color(void);
 
 void gfx_init(bool color);
+/* -X: Startschritte auf der Konsole melden (Fehlersuche: Start ohne Uhr-Baugruppe) */
+extern bool gfx_trace;
+void gfx_trace_step(const char *s);
 void gfx_shutdown(void);
 bool gfx_is_color(void);       /* nur für Statusanzeigen, nicht für Zeichenentscheidungen */
 bool gfx_has_vsync(void);      /* Bildtakt über VSync */
@@ -53,6 +56,15 @@ uint32_t gfx_vsync_glitches(void); /* verworfene VSyncs (zu früh) */
 uint8_t gfx_frame_rate(void);  /* gemessene Bilder/s (50 oder 60), Ersatztakt Timer 60, Schleife 50 */
 uint8_t gfx_frame_dt(void);    /* Bilddauer in 1/300 s: 6 bei 50 Hz, 5 bei 60 Hz */
 void gfx_force_rate(uint8_t hz);  /* Messung überschreiben (Test, Option -H) */
+/* Fester Bildtakt (originale GDP, REC-Fassungen): ein Bild = N VSyncs, N Logiktakte */
+void gfx_force_vsyncs(uint8_t n);  /* vor gfx_init: N vorgeben (-N), 0 = automatisch */
+bool gfx_fixed_rate(void);         /* fester Bildtakt aktiv (VSyncs werden gezählt) */
+uint8_t gfx_frame_vsyncs(void);    /* N (1 ohne festen Bildtakt); kann im Lauf steigen */
+uint8_t gfx_frame_steps(void);     /* Takte/Bildlaufschritte des nächsten Bilds: N, nach
+                                      einem zu späten Bild N+1 (aufholen); sonst 1 */
+bool gfx_frame_vsyncs_forced(void);
+uint32_t gfx_frames_late(void);    /* Bilder, deren N-ter VSync schon vorbei war */
+uint32_t gfx_frames_with(uint8_t n);  /* Bilder mit n VSyncs (n = 1 … 5, 5 = mehr) */
 
 void gfx_begin_frame(void);    /* Rückseite wählen und löschen */
 void gfx_end_frame(void);      /* auf Bild warten, Seiten tauschen */

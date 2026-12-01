@@ -78,6 +78,8 @@ typedef struct {
     bool title;         /* -T */
     long start_sec;     /* -L<n>: in Abschnitt n beginnen (0/1 = vorn, 2 = Kreisel, …) */
     bool invulnerable;  /* -U */
+    int  vsyncs;        /* -N<n>: fester Bildtakt mit n VSyncs je Bild (0 = automatisch) */
+    bool trace;         /* -X: Startschritte melden (Fehlersuche) */
 } options_t;
 
 /* Zahl direkt hinter der Option (-F1500) oder als nächstes Argument (-F 1500) */
@@ -157,6 +159,8 @@ static options_t parse_args(int argc, char **argv)
         case 'O': o.opaque = -1; break;
         case 'W': o.erase = 1; break;
         case 'K': o.erase = -1; break;
+        case 'N': o.vsyncs = num_arg(a, argc, argv, &i); break;
+        case 'X': o.trace = true; break;
         default: break;
         }
     }
@@ -218,11 +222,13 @@ static const char entry_chars[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
 static game_stats_t rep_stats;
 static uint32_t     rep_score;
 static bool         rep_valid;
+static uint8_t      rep_section;
 
 static void snapshot(void)
 {
     rep_stats = *game_stats();
     rep_score = game_score();
+    rep_section = game_section();
     rep_valid = true;
 }
 
@@ -302,6 +308,7 @@ static void entry_finish(long ticks)
     hs_set_name(entry_rank, entry_name);
     memcpy(last_name, entry_name, n);
     last_name[n] = 0;
+    snd_hush();         /* Schreiben dauert: sonst hängt der letzte Ton */
     hs_save();          /* schlägt es fehl, bleibt die Liste nur im Speicher */
     enter_hiscore(S_TITLE, entry_rank, ticks);
 }
@@ -534,7 +541,7 @@ static void draw_title(long st)
     draw_saucer(100, 178, title_f);
     gfx_role(ROLE_SPINNER);
     draw_spinner(414, 180, title_spin);
-    title_hunter += gfx_frame_dt();
+    title_hunter += gfx_frame_dt() * gfx_frame_steps();
     if (title_hunter >= HUNTER_PERIOD)
         title_hunter -= HUNTER_PERIOD;
     if (title_hunter >= 0) {
@@ -597,6 +604,16 @@ static void draw_demo(long st)
      * über die Bilddauer kommen (Tang Nano, 24.11.2026). Feuer/Sprung startet trotzdem. */
 }
 
+/* Bildlauf und Sprungkurve um dt (1/300 s) weiter – nicht in der Pause, nach Spielende
+ * und auf schwarzen Seiten */
+static void scroll_step(bool paused, uint8_t dt)
+{
+    bool black = state == S_INTRO || state == S_CREDITS || state == S_ENTRY ||
+                 state == S_HISCORE || (state == S_PLAY && game_blank());
+    if (!paused && !game_over() && !black)
+        game_frame(dt);
+}
+
 static bool ask_mode(bool suggest_color)
 {
     iprintf("\r\nGrafik: Farb-GDP %s.\r\n", suggest_color ? "erkannt" : "nicht erkannt");
@@ -617,6 +634,22 @@ int main(int argc, char **argv)
     start_sec = (uint8_t)(opt.start_sec > 255 ? 255 : opt.start_sec < 2 ? 0 : opt.start_sec);
     invul = opt.invulnerable;
     gp_clearscreen();
+    gfx_trace = opt.trace;
+    if (opt.trace) {
+        iprintf("Startspur (-X), CPU=%d, gp_system %08lx\r\n", CPU,
+                (unsigned long)gp_system());
+        iprintf("Uhr roh lesen (_GETUHR) ...\r\n");
+        volatile ndrtimebuf tb;
+        memset((void *)&tb, 0xEE, sizeof(tb));
+        gp_getuhr(&tb);
+        const volatile uint8_t *b = (const volatile uint8_t *)&tb;
+        iprintf("  Uhr roh:");
+        for (unsigned k = 0; k < sizeof(tb); k++)
+            iprintf(" %02x", b[k]);
+        iprintf("\r\n");
+        iprintf("_gettime ...\r\n");
+        iprintf("  _gettime = %ld\r\n", (long)_gettime());
+    }
 
     /* -P/-B messen mit dem FPGA-Timer (0xF4–0xF6). Ohne FPGA-GDP gibt es ihn nicht, und
      * an diesen Ports darf nichts geschrieben werden (dort kann eine andere Karte liegen) */
@@ -638,14 +671,20 @@ int main(int argc, char **argv)
     if (opt.mode >= 0)
         color = opt.mode == 1;
     else
+    {
+        gfx_trace_step("Farberkennung");
         color = ask_mode(gfx_detect_color());
+    }
 
+    gfx_trace_step("Bestenliste laden");
     hs_init(argv[0]);           /* Bestenliste laden, bevor die Grafik übernimmt */
+    gfx_trace_step("Grafik einrichten");
     best = hs_best();
 
     if (opt.no_vsync)
         gfx_ignore_vsync();
     gfx_erase_mode((int8_t)opt.erase);
+    gfx_force_vsyncs((uint8_t)(opt.vsyncs < 0 ? 0 : opt.vsyncs > 9 ? 9 : opt.vsyncs));
     gfx_init(color);
     if (opt.force_hz)
         gfx_force_rate((uint8_t)opt.force_hz);
@@ -661,7 +700,9 @@ int main(int argc, char **argv)
     speed_probe();
     shapes_set_opaque(opt.opaque > 0 || (opt.opaque == 0 && opaque_auto()));
     snd_init();
-    snd_music(!opt.silent);
+    /* Originale GDP: Musik zunächst aus – mit mehreren Takten je Bild klingt sie
+     * unsauber (Nutzer am 68000, 1.12.2026); M schaltet sie ein */
+    snd_music(!opt.silent && !gdp_clear_dark());
     input_init(opt.joy, PORT_IOE_A);
 
     long frame = 0;         /* angezeigte Bilder */
@@ -684,7 +725,9 @@ int main(int argc, char **argv)
     else
         strcpy(perf_line, shapes_opaque() ? "RADIERER" : "");
 
-    char hz[] = "00HZ";
+    char hz[] = "00HZ/0";
+    if (!gfx_fixed_rate())
+        hz[4] = 0;
     hz[0] = (char)('0' + gfx_frame_rate() / 10);
     hz[1] = (char)('0' + gfx_frame_rate() % 10);
 
@@ -693,6 +736,7 @@ int main(int argc, char **argv)
     enter((opt.autopilot || opt.max_frames) && !opt.title ? S_PLAY : S_TITLE, 0);
 
     while (!quit) {
+        input_set_steps(gfx_frame_steps());
         uint8_t act = input_poll();
         /* Löschen der Schreibseite (~4,2 ms in der GDP) läuft, während die CPU rechnet */
         gfx_begin_frame();
@@ -702,11 +746,17 @@ int main(int argc, char **argv)
             paused = !paused;
         pend |= act;
 
-        /* Logik im festen 50-Hz-Takt: bei 60 Hz fällt jedes 6. Bild ohne Takt aus */
-        acc += dt;
-        while (acc >= GAME_TICK) {
+        /* Logik im festen 50-Hz-Takt: bei 60 Hz fällt jedes 6. Bild ohne Takt aus.
+         * Fester Bildtakt (originale GDP): das letzte Bild stand nv VSyncs (N, nach
+         * einem zu späten N+1), also nv Takte. */
+        const uint8_t nv = gfx_frame_steps();
+        uint8_t keep = 0;       /* gehaltene Tempotasten gelten für alle Takte des Bilds */
+        uint8_t steps = 0;      /* Bildlauf-Schritte (je VSync einer) in diesem Bild */
+        acc += (uint8_t)(dt * nv);
+        while (acc >= GAME_TICK && !quit) {   /* -F: genau n Takte */
             acc -= GAME_TICK;
-            uint8_t a = pend;
+            uint8_t a = pend | keep;
+            keep = a & (ACT_FASTER | ACT_SLOWER);
             pend = 0;
             long st = ticks - state_t0;
             bool start = (a & (ACT_FIRE | ACT_JUMP)) != 0;
@@ -794,14 +844,20 @@ int main(int argc, char **argv)
             }
             snd_frame();
             ticks++;
+            /* mehrere Takte je Bild: Bildlauf nach jedem Takt weiter, wie bei einem
+             * Takt je Bild – die Logik sieht so dieselbe Lage (Statistik gleich) */
+            if (nv > 1 && steps < nv) {
+                scroll_step(paused, dt);
+                steps++;
+            }
             if (opt.max_frames && ticks >= opt.max_frames)
                 quit = true;
         }
         /* Was man als Bewegung sieht, rechnet je Bild mit der echten Bilddauer */
         bool black = state == S_INTRO || state == S_CREDITS || state == S_ENTRY ||
                      state == S_HISCORE || (state == S_PLAY && game_blank());
-        if (!paused && !game_over() && !black)
-            game_frame(dt);
+        for (; steps < nv; steps++)
+            scroll_step(paused, dt);    /* je VSync ein Schritt (dt * nv liefe über) */
         prof_mark(P_LOGIC);
         prof_mark(P_CLEAR);     /* Rest der Löschzeit */
         if (!black)
@@ -863,6 +919,8 @@ int main(int argc, char **argv)
             gfx_role(ROLE_HUD);
             gfx_text(300, 244, 0x11, gfx_is_color() ? "FARBE" : "SW");
             gfx_text(340, 244, 0x11, CPU == 1 ? "68008" : CPU == 2 ? "68000" : "68020");
+            if (gfx_fixed_rate())
+                hz[5] = (char)('0' + gfx_frame_vsyncs());
             gfx_text(380, 244, 0x11, gfx_has_vsync() ? hz : gfx_has_timer() ? "TIMER" : "SCHLEIFE");
             gfx_text(440, 244, 0x11, input_joy_name());
             gfx_text(380, 232, 0x11, perf_line);
@@ -895,8 +953,23 @@ int main(int argc, char **argv)
     gp_clearscreen();   /* Grundprogramm übernimmt den Bildschirm wieder */
     if (state == S_PLAY)
         snapshot();
+    bool played = rep_valid;    /* ein echtes Spiel (nicht nur Vorführung) */
     if (!rep_valid)
         snapshot();     /* nie gespielt: Werte der letzten Vorführung bzw. null */
+
+    /* Spieler bekommen eine kurze Zeile; die ganze Meldung (Statistik, Laufzeit,
+     * Bildtakt, Leistung) nur mit -I/-P und bei Testläufen (-A, -F, -X) – Wunsch des
+     * Nutzers vor der Veröffentlichung */
+    if (!(opt.dev_info || opt.profile || opt.autopilot || opt.max_frames || opt.trace)) {
+        if (played)
+            iprintf("Mondbuggy: %lu Punkte, Abschnitt %u erreicht.\r\n",
+                    (unsigned long)rep_score, rep_section);
+        else
+            iprintf("Mondbuggy beendet.\r\n");
+        if (hs_ram_only())
+            iprintf("Bestenliste %s nicht gespeichert (nur im Speicher)\r\n", hs_path());
+        return 0;
+    }
     const game_stats_t *st = &rep_stats;
     iprintf("Mondbuggy beendet: %ld Takte, %ld Bilder, %lu Punkte, %s, CPU=%d\r\n",
             ticks, frame, (unsigned long)rep_score, color ? "Farbe" : "SW", CPU);
@@ -919,11 +992,11 @@ int main(int argc, char **argv)
     if (secs > 0) {
         long fps10 = frame * 10 / secs;
         iprintf("Laufzeit %ld s, %ld.%ld Bilder/s (Soll %u, Bildtakt %s)\r\n", secs,
-                fps10 / 10, fps10 % 10, (unsigned)gfx_frame_rate(),
+                fps10 / 10, fps10 % 10, (unsigned)(gfx_frame_rate() / gfx_frame_vsyncs()),
                 gfx_has_vsync() ? "VSync" : gfx_has_timer() ? "Timer" : "Schleife");
     } else {
         iprintf("Laufzeit unbekannt (Echtzeituhr steht?), %ld Bilder, Soll %u/s, "
-                "Bildtakt %s\r\n", frame, (unsigned)gfx_frame_rate(),
+                "Bildtakt %s\r\n", frame, (unsigned)(gfx_frame_rate() / gfx_frame_vsyncs()),
                 gfx_has_vsync() ? "VSync" : gfx_has_timer() ? "Timer" : "Schleife");
     }
     if (gfx_vsync_period() || gfx_vsync_rejected())
@@ -941,6 +1014,16 @@ int main(int argc, char **argv)
     else
         iprintf("Leistung nicht gemessen (kein FPGA-Timer), Radierer %s\r\n",
                 shapes_opaque() ? "an" : "aus");
+    if (gfx_fixed_rate())
+        iprintf("Fester Bildtakt: %u VSyncs je Bild (%s), zu spaet (aufgeholt) %lu\r\n"
+                "Bilder mit 1/2/3/4/mehr VSyncs: %lu %lu %lu %lu %lu\r\n",
+                gfx_frame_vsyncs(), gfx_frame_vsyncs_forced() ? "vorgegeben" : "automatisch",
+                (unsigned long)gfx_frames_late(),
+                (unsigned long)gfx_frames_with(1), (unsigned long)gfx_frames_with(2),
+                (unsigned long)gfx_frames_with(3), (unsigned long)gfx_frames_with(4),
+                (unsigned long)gfx_frames_with(5));
+    else if (opt.vsyncs)
+        iprintf("-N wirkungslos: fester Bildtakt nur mit originaler GDP (REC-Fassung)\r\n");
     if (gfx_erasing())
         iprintf("Seite radieren statt loeschen: Protokoll bis %u Byte, %lu mal geloescht\r\n",
                 gfx_erase_log_max(), (unsigned long)gfx_erase_clears());

@@ -301,7 +301,11 @@ static void vsync_test(void)
         iprintf("   %3u%%   %2u %2u %2u %2u     %2u %2u %2u %2u\r\n", pct[f],
                 hist[0][f][0], hist[0][f][1], hist[0][f][2], hist[0][f][3],
                 hist[1][f][0], hist[1][f][1], hist[1][f][2], hist[1][f][3]);
-    iprintf("   Erwartet: unter 100%% 0, 110-190%% 1, 210-290%% 2, 310%% 3\r\n");
+    /* Läufe beginnen am Ende des VSync-Bits: Anstiege nach (100 - VSync-Anteil) %,
+     * 200 - … %, 300 - … % der Bilddauer. */
+    uint16_t up = (uint16_t)(100 - (tot ? hi * 100 / tot : 0));
+    iprintf("   Erwartet: Anstiege bei %u%%, %u%%, %u%% der Bilddauer\r\n",
+            up, up + 100, up + 200);
 }
 
 int main(int argc, char **argv)

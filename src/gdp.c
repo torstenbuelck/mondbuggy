@@ -19,6 +19,8 @@ static bool clear_dark;
 
 #if GDP_REC
 uint8_t *gdp_rp, *gdp_rend;     /* Protokoll der Schreibseite (gfx.c), aus = 0 */
+uint8_t gdp_vs_last;
+uint16_t gdp_vs_n;
 #endif
 
 bool gdp_clear_dark(void)

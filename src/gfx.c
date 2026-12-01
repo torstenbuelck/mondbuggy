@@ -4,6 +4,7 @@
  * gfx.c – Grafikschicht mit Rollen, Doppelpufferung und Farb-/SW-Abbildung.
  */
 #include "gfx.h"
+#include <stdio.h>
 #include "nkc/nkc.h"     /* _gettime: Echtzeituhr */
 #include "gdp.h"
 #include "timer.h"
@@ -43,6 +44,14 @@ static const role_def_t roles[ROLE_COUNT] = {
     [ROLE_RAMMER]        = { C_RED,             GDP_STYLE_SOLID,  GDP_STYLE_SOLID   },
     [ROLE_ROCKET]        = { C_WHITE,           GDP_STYLE_SOLID,  GDP_STYLE_SOLID   },
 };
+
+bool gfx_trace;
+
+void gfx_trace_step(const char *s)
+{
+    if (gfx_trace)
+        iprintf("%s\r\n", s);
+}
 
 static bool color_mode;
 static bool have_vsync;
@@ -92,6 +101,33 @@ static uint16_t log_max;            /* längstes Protokoll (Byte) */
 static uint32_t log_clears;         /* Bilder mit Löschen statt Radieren */
 #endif
 static bool rec_on;                 /* Radieren statt Löschen */
+
+/*
+ * Fester Bildtakt (originale GDP mit VSync, nur REC-Fassungen; Plan vom 30.11.2026):
+ * Ein Bild steht genau N VSyncs, je Bild laufen N Logiktakte (main.c über
+ * gfx_frame_vsyncs). Vorher brauchte ein Bild auf dem 68000 zwei VSyncs, rechnete aber
+ * nur einen Takt – das Spiel lief in halber Geschwindigkeit. Gezählt wird in gdp_wait
+ * (gdp.h), keine Uhr nötig. Kommt ein Bild zu spät (N-ter VSync schon vorbei), steht
+ * es N+1 VSyncs, und das nächste Bild rechnet N+1 Takte (Aufholen, gfx_frame_steps):
+ * Das Tempo stimmt immer, einzelne Bilder stehen etwas länger. N steigt nur, wenn in
+ * einem Fenster von FN_WINDOW Bildern FN_LATE zu spät kommen – 68000 mit N = 2:
+ * gut 10 % zu spät, die Automatik mit 10 von 100 ging auf N = 3 (16,7 statt 25
+ * Bilder/s, 1.12.2026). -N<n> gibt N vor.
+ * Ein verpasster VSync (CPU rechnet länger, als das Bit steht) macht das Bild höchstens
+ * einen VSync länger und lässt N eher klein – nie zu groß.
+ */
+#define FN_MAX     4
+#define FN_WINDOW  100
+#define FN_LATE    50
+static bool vs_count;               /* fester Bildtakt über gezählte VSyncs */
+static uint8_t frame_n = 1;         /* N: VSyncs je Bild */
+static uint8_t frame_steps = 1;     /* VSyncs des letzten Bilds = Takte des nächsten */
+static uint8_t frame_n_req;         /* -N: vorgegeben (0 = automatisch) */
+#if GDP_REC
+static uint8_t fn_frames, fn_late;  /* laufendes Fenster */
+static uint32_t fn_late_total;      /* Bilder zu spät */
+static uint32_t fn_hist[FN_MAX + 1];  /* Bilder mit 1, 2, … FN_MAX, mehr VSyncs */
+#endif
 static int8_t rec_mode;             /* -K: -1 aus, -W: 1 erzwingen, 0 automatisch */
 static void vs_fast(int16_t x, int16_t y, const gfx_vshape_t *s);
 
@@ -137,7 +173,9 @@ void gfx_init(bool color)
         set_bg(C_BLACK);
         set_fg(C_WHITE);
     }
+    gfx_trace_step("  VSync suchen (Grenze ueber die Uhr)");
     have_vsync = !ignore_vsync && gdp_probe_vsync();
+    gfx_trace_step(have_vsync ? "  VSync gefunden" : "  kein VSync");
     /* Den Timer gibt es nur mit FPGA-GDP; auf originaler Hardware 0xF4–0xF6 nicht
      * anfassen (dort hat die GDP ohnehin VSync) */
     bool fpga = (gp_system() & GDP_FPGA) != 0;
@@ -151,7 +189,9 @@ void gfx_init(bool color)
             frame_rate = 60;
         }
     } else if (have_vsync) {
+        gfx_trace_step("  Bildrate ueber die Uhr messen");
         measure_rate();
+        gfx_trace_step("  Bildrate gemessen");
     } else {
         /* Timer nur anfassen, wenn er gebraucht wird: originale GDPs haben VSync, auf
          * originaler Hardware liegt an 0xF4–0xF6 kein Timer */
@@ -171,6 +211,56 @@ void gfx_init(bool color)
     rec_on = rec_mode > 0 || (rec_mode == 0 && gdp_clear_dark());
     log_end[0] = page_log[0];       /* beide Seiten leer */
     log_end[1] = page_log[1];
+    vs_count = have_vsync && gdp_clear_dark();
+    if (vs_count && frame_n_req)
+        frame_n = frame_n_req > FN_MAX ? FN_MAX : frame_n_req;
+    frame_steps = frame_n;
+    gdp_vs_n = 0;
+    gdp_vs_last = GDP_REG(GDP_R_CMD) & GDP_ST_VSYNC;
+#endif
+}
+
+void gfx_force_vsyncs(uint8_t n)
+{
+    frame_n_req = n;
+}
+
+bool gfx_fixed_rate(void)
+{
+    return vs_count;
+}
+
+uint8_t gfx_frame_vsyncs(void)
+{
+    return frame_n;
+}
+
+uint8_t gfx_frame_steps(void)
+{
+    return frame_steps;
+}
+
+bool gfx_frame_vsyncs_forced(void)
+{
+    return frame_n_req != 0;
+}
+
+uint32_t gfx_frames_late(void)
+{
+#if GDP_REC
+    return fn_late_total;
+#else
+    return 0;
+#endif
+}
+
+uint32_t gfx_frames_with(uint8_t n)
+{
+#if GDP_REC
+    return n >= 1 && n <= FN_MAX + 1 ? fn_hist[n - 1] : 0;
+#else
+    (void)n;
+    return 0;
 #endif
 }
 
@@ -414,6 +504,33 @@ void gfx_end_frame(void)
             log_max = (uint16_t)(e - b);
         gdp_rp = gdp_rend = 0;
     }
+#endif
+#if GDP_REC
+    if (vs_count) {
+        /* auf den N-ten VSync seit dem letzten Wechsel warten; ist er schon vorbei
+         * (Bild zu spät), auf den nächsten */
+        uint16_t c = gdp_vs_n, target = frame_n;
+        bool late = c >= target;
+        if (late)
+            target = (uint16_t)(c + 1);
+        while (gdp_vs_n < target)
+            (void)gdp_vs_poll();
+        gdp_vs_n = 0;
+        /* aufholen, aber höchstens einen Takt: Nach einem langen Halt (Bestenliste
+         * speichern) nicht Dutzende Takte auf einmal */
+        frame_steps = (uint8_t)(target > frame_n ? frame_n + 1 : frame_n);
+        fn_hist[target > FN_MAX ? FN_MAX : target - 1]++;
+        if (late)
+            fn_late_total++;
+        if (!frame_n_req && frame_n < FN_MAX) {
+            if (late && ++fn_late >= FN_LATE) {
+                frame_n++;
+                fn_frames = fn_late = 0;
+            } else if (++fn_frames >= FN_WINDOW) {
+                fn_frames = fn_late = 0;
+            }
+        }
+    } else
 #endif
     if (have_vsync) {
         gdp_wait_vsync();

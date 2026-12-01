@@ -28,17 +28,34 @@ auch auf der 60-Hz-GDP des Tang Nano flüssig.
 
 | Rechner | Programm |
 |---|---|
-| 68000-CPU-Karte, Tang Nano (68000, 68000 FAST, **auch 68020**) | `make` → `build/cpu2/buggy.68k` |
+| 68000-CPU-Karte mit FPGA-GDP, Tang Nano (68000, 68000 FAST, **auch 68020**) | `make` → `build/cpu2/buggy.68k` |
+| 68000-CPU-Karte mit originaler GDP64 (EF9366) | `make CPU=2 REC=1` → `build/cpu2r/buggy.68k` |
 | 68008 (und der Emulator 68k-NKCEmu) | `make CPU=1` → `build/cpu1/buggy.68k` |
 | echter 68020 in Hardware | `make CPU=4` → `build/cpu4/buggy.68k` |
+
+Fertige Programme hängen an den
+[Releases](https://github.com/torstenbuelck/mondbuggy/releases): eine Zip-Datei mit den
+Ordnern `cpu2`, `cpu2r` und `cpu1`, darin jeweils eine `BUGGY.68K`.
 
 Die 68020-Fassung des Tang Nano spricht die Ein-/Ausgabe wie der 68000 an. Dort ist
 also das normale Programm (`CPU=2`) richtig. `CPU=4` gilt nur für eine echte
 68020-Karte. Diese Fassung ist bisher nicht auf Hardware erprobt.
 
+Auf einem echten 68008 mit originaler GDP lief eine frühere Fassung flackerfrei, aber
+langsam. Die jetzige Fassung mit festem Bildtakt (siehe unten) ist dort noch nicht
+erprobt.
+
 Eine FPGA-GDP (z. B. ein Tang Nano als GDP-Karte in einem echten NKC) erkennt das Spiel
 über die Einstellung des Grundprogramms: DIL-Schalter 6 (0x40) auf der KEY-Karte muss an
 sein. Sonst behandelt es sie wie eine originale GDP.
+
+Auf einer originalen GDP64 (EF9366, schwarzweiß) gehört `build/cpu2r/buggy.68k` dazu.
+Der EF9366 zeichnet deutlich langsamer und kann die unsichtbare Seite nur bei
+abgeschaltetem Bild löschen. Das Spiel radiert deshalb das vorige Bild Strich für Strich.
+Auf einem 68000 steht jedes Bild zwei VSyncs lang (25 Bilder/s), das Spieltempo bleibt
+gleich. Die Musik klingt dort nicht sauber, deshalb beginnt das Spiel ohne sie; `M`
+schaltet sie ein. Erprobt auf einem echten 68000 mit originaler GDP, mit
+und ohne Uhr-Baugruppe.
 
 Auf schnellen Rechnern (z. B. Tang Nano 68000 FAST oder 68020) misst das Spiel beim
 Start die Rechenleistung. Ab der 1,5-fachen Leistung eines 68000 mit 10 MHz verdecken
@@ -57,7 +74,7 @@ BUGGY [-C | -M] [-S] [-J | -JN | -JA]
 | `-C` | Farbe |
 | `-M` | Schwarzweiß, ohne Test der Farbregister. **Auf einer originalen GDP empfohlen.** |
 | *(ohne)* | Das Spiel sucht die Farb-GDP und fragt nach: `F` Farbe, `S` Schwarzweiß, Return übernimmt den Vorschlag |
-| `-S` | ohne Musik beginnen (`M` schaltet sie im Spiel ein und aus) |
+| `-S` | ohne Musik beginnen (`M` schaltet sie im Spiel ein und aus; auf einer originalen GDP ist sie ohnehin zunächst aus) |
 | `-J` | Joystick an IOE-Port A, Belegung wie an der IOE des Autors (Bit 0–4: links, rechts, hoch, runter, Feuer) |
 | `-JN` | Joystick, Belegung wie im NKC-Buch bzw. im Emulator (rechts, links, hoch, runter, Feuer) |
 | `-JA` | Joystick, Atari-Belegung (hoch, runter, links, rechts, Feuer) |
@@ -145,9 +162,12 @@ Lässt sich die Datei nicht schreiben, gilt die Liste nur bis zum Programmende.
 | `-R` / `-O` | Gegner verdecken die Berge erzwingen bzw. abschalten |
 | `-V` | VSync nicht nutzen (Ersatztakt über den FPGA-Timer testen) |
 | `-W` / `-K` | originale GDP: letztes Bild radieren statt die Seite zu löschen (`-W` erzwingt es, auch mit FPGA-GDP; `-K` löscht mit abgeschaltetem Bild, flackert). Eingebaut mit `REC=1`. |
+| `-X` | jeden Startschritt auf der Konsole melden (Fehlersuche) |
+| `-N<n>` | originale GDP: fester Bildtakt, jedes Bild steht n VSyncs, die Spiellogik rechnet n Schritte je Bild – so behält das Spiel auf langsameren Rechnern sein Tempo. Wird automatisch gewählt (steigt nur); `-N` gibt n vor. Eingebaut mit `REC=1`. |
 
-Nach dem Spiel steht auf der Konsole eine Endmeldung mit Punkten, Statistik,
-Bildrate und gemessener Leistung. Beispiel für einen Test ohne Eingaben:
+Am Ende nennt das Programm die Punkte und den erreichten Abschnitt. Mit `-I`, `-P` und
+bei Testläufen (`-A`, `-F`, `-X`) folgt die ganze Endmeldung: Statistik, Laufzeit,
+Bildtakt und gemessene Leistung. Beispiel für einen Test ohne Eingaben:
 `BUGGY -M -S -A -F2500`.
 
 Weitere Programme:
@@ -163,7 +183,7 @@ mit `nkc_common` und `libnkc.a`, siehe nkcforum.de, Forum „Crosscompiler“.
 ```
 make                      # CPU=2 -> build/cpu2/buggy.68k
 make CPU=1                # 68008 / Emulator
-make CPU=2 REC=1          # 68000 mit originaler GDP (Versuch) -> build/cpu2r
+make CPU=2 REC=1          # 68000 mit originaler GDP -> build/cpu2r
 make TOOLCHAIN=/pfad/zu/m68k-gcc
 make transfer PORT=/dev/ttyUSB1   # bauen und seriell übertragen, siehe unten
 make sim                  # Spiellogik ohne Grafik auf dem PC (tools/sim)
@@ -206,4 +226,7 @@ steht, sowie Bibliotheken der Toolchain (newlib, libgcc) unter deren eigenen Liz
 - **Andreas Voggeneder** (*Andi*, avg67) für den NKC im FPGA, die Farb-GDP, die
   Toolchain, `nkc_common` und den Up/Downloader – und fürs Testen.
 - **Martin Merck** für den Emulator 68k-NKCEmu, mit GDP-Emulation von Torsten Evers.
+- **smed** für `xmas.c`, unsere Vorlage für den direkten GDP-Zugriff und die
+  Seitenumschaltung, und für die Bestätigung, dass man auf der originalen GDP bewegte
+  Objekte radiert statt die Seite zu löschen.
 - Dem **nkcforum.de** für Unterlagen, Software und Austausch.

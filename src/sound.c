@@ -145,6 +145,16 @@ void snd_music(bool on)
     }
 }
 
+/* Vor einer langen Pause ohne Takte (Bestenliste speichern): AY stumm schalten, sonst
+ * hängt der gerade klingende Ton (Nutzer am 68000, 1.12.2026). Der nächste snd_frame
+ * schreibt die Lautstärken wieder (chip[] steht jetzt auf 0). */
+void snd_hush(void)
+{
+    ay_write(8, 0);
+    ay_write(9, 0);
+    ay_write(10, 0);
+}
+
 bool snd_music_on(void)
 {
     return music_enabled;

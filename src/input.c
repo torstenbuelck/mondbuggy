@@ -16,6 +16,14 @@
  * Anfangsverzögerung der Wiederholung überbrücken (Tang Nano: 250 ms = 12,5 Bilder).
  */
 #define KEY_HOLD_FRAMES 16
+/* VSyncs je Bild (fester Bildtakt der originalen GDP, gfx_frame_steps): Der Nachlauf
+ * zählt VSyncs, nicht Bilder – mit 2 VSyncs je Bild wären es sonst 640 statt 320 ms */
+static uint8_t frame_steps = 1;
+
+void input_set_steps(uint8_t n)
+{
+    frame_steps = n ? n : 1;
+}
 
 typedef struct {
     uint8_t up, down, left, right, fire;   /* Bitmasken */
@@ -119,8 +127,8 @@ static bool key_get(char *c)
 /* ------------------------------------------------------------------------- */
 
 #define TQ_SIZE 8
-#define JOY_REPEAT_FIRST 15     /* Bilder bis zur ersten Wiederholung (hoch/runter) */
-#define JOY_REPEAT_NEXT   5     /* danach alle n Bilder */
+#define JOY_REPEAT_FIRST 15     /* VSyncs bis zur ersten Wiederholung (hoch/runter) */
+#define JOY_REPEAT_NEXT   5     /* danach alle n VSyncs */
 
 static bool    text_mode;
 static uint8_t tq[TQ_SIZE];
@@ -194,7 +202,9 @@ static uint8_t text_poll(void)
         uint8_t ud = (uint8_t)(now & (b->up | b->down));
         if (!ud) {
             joy_rep = 0;
-        } else if (joy_rep == 0 || --joy_rep == 0) {
+        } else if (joy_rep > frame_steps) {
+            joy_rep = (uint8_t)(joy_rep - frame_steps);     /* zählt VSyncs */
+        } else {
             tq_put((uint8_t)(((ud & b->up) ? NAV_UP : NAV_DOWN) | NAV_FROM_JOY));
             joy_rep = (pressed & ud) ? JOY_REPEAT_FIRST : JOY_REPEAT_NEXT;
         }
@@ -218,8 +228,14 @@ uint8_t input_poll(void)
         if (a & ACT_SLOWER) { key_slow = KEY_HOLD_FRAMES; key_fast = 0; }
         act |= (uint8_t)(a & ~(ACT_FASTER | ACT_SLOWER));
     }
-    if (key_fast) { act |= ACT_FASTER; key_fast--; }
-    if (key_slow) { act |= ACT_SLOWER; key_slow--; }
+    if (key_fast) {
+        act |= ACT_FASTER;
+        key_fast = key_fast > frame_steps ? (uint8_t)(key_fast - frame_steps) : 0;
+    }
+    if (key_slow) {
+        act |= ACT_SLOWER;
+        key_slow = key_slow > frame_steps ? (uint8_t)(key_slow - frame_steps) : 0;
+    }
 
     if (layout != JOY_NONE) {
         const joy_bits_t *b = &layouts[layout];

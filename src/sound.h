@@ -25,6 +25,7 @@ typedef enum {
 void snd_init(void);
 void snd_shutdown(void);
 void snd_music(bool on);
+void snd_hush(void);    /* vor langen Pausen: stumm bis zum nächsten snd_frame */
 bool snd_music_on(void);
 void snd_play(sfx_t s);
 void snd_frame(void);

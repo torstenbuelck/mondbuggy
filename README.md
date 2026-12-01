@@ -28,17 +28,33 @@ smooth on the Tang Nano's 60 Hz GDP as well.
 
 | Machine | Binary |
 |---|---|
-| 68000 CPU card, Tang Nano (68000, 68000 FAST, **including 68020**) | `make` → `build/cpu2/buggy.68k` |
+| 68000 CPU card with FPGA GDP, Tang Nano (68000, 68000 FAST, **including 68020**) | `make` → `build/cpu2/buggy.68k` |
+| 68000 CPU card with original GDP64 (EF9366) | `make CPU=2 REC=1` → `build/cpu2r/buggy.68k` |
 | 68008 (and the 68k-NKCEmu emulator) | `make CPU=1` → `build/cpu1/buggy.68k` |
 | a real 68020 in hardware | `make CPU=4` → `build/cpu4/buggy.68k` |
+
+Ready-made programs are attached to the
+[releases](https://github.com/torstenbuelck/mondbuggy/releases): a zip file with the
+folders `cpu2`, `cpu2r` and `cpu1`, each containing a `BUGGY.68K`.
 
 The Tang Nano's 68020 build decodes I/O addresses like the 68000, so the normal
 binary (`CPU=2`) is the right one there. `CPU=4` is only for a real 68020 card and has
 not been tried on hardware yet.
 
+A real 68008 with original GDP ran an earlier version flicker-free, but slowly; the
+current version with the fixed frame rate (see below) has not been tried there yet.
+
 An FPGA GDP (e.g. a Tang Nano used as a GDP card in a real NKC) is recognised through
 the operating system's setting: DIL switch 6 (0x40) on the KEY card must be on. Otherwise
 the game treats it like an original GDP.
+
+On an original GDP64 (EF9366, black and white) use `build/cpu2r/buggy.68k`. The EF9366
+draws much more slowly and cannot clear the hidden page without blanking the picture, so
+the game erases the previous picture line by line instead. On a 68000 each picture
+stays for two vertical syncs (25 pictures per second); the game itself keeps its normal
+speed. The music does not sound clean there, so the game starts without it; `M`
+switches it on. Tested on a real 68000 with original GDP, with and
+without a real-time clock card.
 
 On fast machines (e.g. Tang Nano 68000 FAST or 68020) the game measures the available
 computing power at startup. From 1.5 times the speed of a 10 MHz 68000 on, enemies
@@ -57,7 +73,7 @@ BUGGY [-C | -M] [-S] [-J | -JN | -JA]
 | `-C` | colour |
 | `-M` | black and white, without probing the colour registers. **Recommended on an original GDP.** |
 | *(none)* | The game looks for the colour GDP and asks: `F` colour, `S` black and white, Return accepts the suggestion |
-| `-S` | start without music (`M` toggles it during the game) |
+| `-S` | start without music (`M` toggles it during the game; on an original GDP the music starts switched off anyway) |
 | `-J` | joystick on IOE port A, layout of the author's IOE (bits 0–4: left, right, up, down, fire) |
 | `-JN` | joystick, layout as in the NKC book and the emulator (right, left, up, down, fire) |
 | `-JA` | joystick, Atari layout (up, down, left, right, fire) |
@@ -145,9 +161,13 @@ If the file cannot be written, the table is kept only until the program ends.
 | `-R` / `-O` | force or disable enemies hiding the mountains |
 | `-V` | ignore VSync (tests the fallback frame timing via the FPGA timer) |
 | `-W` / `-K` | original GDP: erase the last picture instead of clearing the page (`-W` forces it, also on the FPGA GDP; `-K` clears with the picture switched off, flickers). Built in with `REC=1`. |
+| `-X` | report each start-up step on the console (troubleshooting) |
+| `-N<n>` | original GDP: fixed frame rate, each picture stays n vertical syncs and the game logic runs n steps per picture, so the game keeps its speed on slower machines. Chosen automatically (only goes up); `-N` sets it. Built in with `REC=1`. |
 
-After a game, a summary is printed on the console: score, statistics, frame rate and
-measured performance. Example of a test without any input: `BUGGY -M -S -A -F2500`.
+When the program ends, it prints the score and the section reached. With `-I`, `-P`
+and in test runs (`-A`, `-F`, `-X`) the full report follows: statistics, run time,
+frame timing and measured performance. Example of a test without any input:
+`BUGGY -M -S -A -F2500`.
 
 Additional programs:
 - `IOETEST.68K` (`make ioetest`) shows the IOE ports, to find out a joystick's layout.
@@ -161,7 +181,7 @@ with `nkc_common` and `libnkc.a`; see nkcforum.de, forum "Crosscompiler".
 ```
 make                      # CPU=2 -> build/cpu2/buggy.68k
 make CPU=1                # 68008 / emulator
-make CPU=2 REC=1          # 68000 with original GDP (experimental) -> build/cpu2r
+make CPU=2 REC=1          # 68000 with original GDP -> build/cpu2r
 make TOOLCHAIN=/path/to/m68k-gcc
 make transfer PORT=/dev/ttyUSB1   # build and upload serially, see below
 make sim                  # game logic without graphics on the PC (tools/sim)
@@ -203,4 +223,7 @@ GPLv3, as well as toolchain libraries (newlib, libgcc) under their own licenses.
 - **Andreas Voggeneder** (*Andi*, avg67) for the NKC on FPGA, the colour GDP, the toolchain, `nkc_common`
   and the up/downloader – and for testing.
 - **Martin Merck** for the 68k-NKCEmu emulator, with GDP emulation by Torsten Evers.
+- **smed** for `xmas.c`, our template for direct GDP access and page flipping, and for
+  confirming that on an original GDP you erase moving objects instead of clearing the
+  page.
 - **nkcforum.de** for documentation, software and discussion.

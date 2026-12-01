@@ -39,6 +39,7 @@ typedef enum {
  * bestimmt (Stick dabei nicht bewegen). */
 void input_init(joy_layout_t layout, uint8_t port);
 uint8_t input_poll(void);          /* einmal je Bild: Bitmaske ACT_* */
+void input_set_steps(uint8_t n);   /* VSyncs je Bild (Nachlauf der Tempotasten), Standard 1 */
 const char *input_joy_name(void);  /* für Statusanzeigen */
 
 /*

@@ -50,10 +50,43 @@
 #define GDP_STYLE_DASHED   2
 #define GDP_STYLE_DOTDASH  3
 
+#ifndef GDP_REC
+#define GDP_REC 0
+#endif
+
+#if GDP_REC
+/*
+ * VSync zählen (originale GDP, fester Bildtakt in gfx.c): Jede Statusabfrage beim
+ * Warten auf „bereit“ achtet auch auf Anstiege des VSync-Bits im selben Register. Auf
+ * der originalen GDP ist das Bit ~2,6 ms gesetzt, und die CPU wartet fast ständig auf
+ * den EF9366 – so entgeht ihr kaum ein Bild, auch ohne Uhr (SEITEN -V, 1.12.2026).
+ * Nur in den REC-Fassungen: Auf dem Tang Nano kostete die Abfrage je Strich Zeit.
+ */
+extern uint8_t gdp_vs_last;     /* VSync-Bit bei der letzten Abfrage */
+extern uint16_t gdp_vs_n;       /* Anstiege seit dem letzten Seitenwechsel */
+
+static inline uint8_t gdp_vs_poll(void)
+{
+    uint8_t s = GDP_REG(GDP_R_CMD);
+    uint8_t v = s & GDP_ST_VSYNC;
+    if (v != gdp_vs_last) {
+        gdp_vs_last = v;
+        if (v)
+            gdp_vs_n++;
+    }
+    return s;
+}
+
+static inline void gdp_wait(void)
+{
+    while (!(gdp_vs_poll() & GDP_ST_READY)) {}
+}
+#else
 static inline void gdp_wait(void)
 {
     while (!(GDP_REG(GDP_R_CMD) & GDP_ST_READY)) {}
 }
+#endif
 
 static inline void gdp_cmd(uint8_t c)
 {
@@ -73,9 +106,6 @@ static inline void gdp_cmd(uint8_t c)
  * durchgezogen trifft jeden Punkt des Strichs.
  * Ohne GDP_REC kostet das nichts (Tang Nano: jede Abfrage je Strich wären µs).
  */
-#ifndef GDP_REC
-#define GDP_REC 0
-#endif
 
 /* Protokolleinträge: Befehlsbyte, danach Daten */
 #define GDP_L_END    0x00
