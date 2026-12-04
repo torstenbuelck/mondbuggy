@@ -1006,6 +1006,8 @@ int main(int argc, char **argv)
                 gfx_vsync_rejected() ? " - VSync unbrauchbar, Ersatztakt" : "");
     else if (gfx_has_vsync())
         iprintf("VSync: Bildrate ueber die Echtzeituhr gemessen (kein FPGA-Timer)\r\n");
+    if (gfx_clut_9bit())
+        iprintf("CLUT: nur 9 Bit (aelterer Bitstream), Grundfarben mit 9 Bit gesetzt\r\n");
     if (perf_units)
         iprintf("Leistung %u %% (%u Einheiten je 100 ms, 68000 ~%u), Radierer %s\r\n"
                 "Loeschdauer je Seite %u us (schnell bis %u us)\r\n", perf_pct,

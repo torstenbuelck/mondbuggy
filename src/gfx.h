@@ -48,6 +48,7 @@ bool gfx_is_color(void);       /* nur für Statusanzeigen, nicht für Zeichenent
 bool gfx_has_vsync(void);      /* Bildtakt über VSync */
 bool gfx_has_timer(void);      /* ohne VSync: Bildtakt über den FPGA-Timer (sonst Schleife) */
 void gfx_ignore_vsync(void);   /* vor gfx_init: VSync nicht nutzen (Test des Ersatztakts, -V) */
+bool gfx_clut_9bit(void);      /* Grundfarben im 9-Bit-Modus geschrieben (älterer Bitstream) */
 bool gfx_uses_timer(void);     /* Bildtakt braucht den FPGA-Timer (Ersatztakt oder VSync-Prüfung) */
 bool gfx_vsync_rejected(void); /* VSync gefunden, aber unplausibel: Ersatztakt über den Timer */
 uint16_t gfx_vsync_period(void);   /* Bilddauer in µs (Timer), 0 = nicht gemessen */

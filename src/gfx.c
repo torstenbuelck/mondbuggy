@@ -54,6 +54,7 @@ void gfx_trace_step(const char *s)
 }
 
 static bool color_mode;
+static bool clut_9bit;           /* CLUT nur mit 9 Bit beschreibbar (älterer Bitstream) */
 static bool have_vsync;
 static uint8_t frame_rate = 50;  /* gemessen (VSync) bzw. 60 mit Ersatztakt über den Timer */
 static bool pace_timer;          /* ohne VSync: Bildtakt über den FPGA-Timer */
@@ -164,12 +165,65 @@ bool gfx_detect_color(void)
     return ok;
 }
 
+/*
+ * Grundfarben 0–15 der FPGA-GDP (reset_f in gdp_clut_256_24.vhd, je R, G, B). Die CLUT
+ * hat keinen Reset: Nur das Laden des Bitstreams setzt sie. Hat ein anderes Programm
+ * (z. B. Doom) sie verstellt, bleibt das auch nach dem Reset-Taster – nach den Doom-
+ * Timedemos am Tang Nano waren Boden und Krater schwarz auf schwarz (3.12.2026).
+ * Deshalb schreibt Mondbuggy die Grundfarben beim Start selbst.
+ */
+static const uint8_t base_clut[16][3] = {
+    { 0x00, 0x00, 0x00 }, { 0xFF, 0xFF, 0xFF }, { 0xFF, 0xFF, 0x00 }, { 0x00, 0xFF, 0x00 },
+    { 0xFF, 0x00, 0x00 }, { 0x00, 0x00, 0xFF }, { 0x80, 0x00, 0xFF }, { 0x00, 0xFF, 0xFF },
+    { 0x40, 0x40, 0x40 }, { 0x80, 0x80, 0x80 }, { 0x60, 0x60, 0x00 }, { 0x00, 0x60, 0x00 },
+    { 0x60, 0x00, 0x00 }, { 0x00, 0x00, 0x60 }, { 0x60, 0x00, 0x60 }, { 0x00, 0x60, 0x60 },
+};
+
+/* Nur mit Farb-GDP (0xA0-Test bestanden bzw. -C): Register 15 und die CLUT gibt es
+ * auf der originalen GDP nicht. */
+static void set_base_colors(void)
+{
+    gdp_wait();
+    /* Register 15: Bit 0 = 0 → 16 Farben, Bit 1 = 0 → Zeichen ohne Kantenglättung.
+     * Setzt der Reset zwar zurück, ein Vorgänger ohne Reset könnte es aber verstellt
+     * haben. */
+    GDP_REG(15) = 0;
+    bool ok = true;
+    for (uint8_t i = 0; i < 16; i++) {
+        NKC_IO(PORT_CLUT_ADR) = i;          /* Reihenfolge laut VHDL: Index, R, G, B; */
+        NKC_IO(PORT_CLUT_R) = base_clut[i][0];
+        NKC_IO(PORT_CLUT_G) = base_clut[i][1];  /* ohne G: 9-Bit-Kompatibilitätsmodus */
+        NKC_IO(PORT_CLUT_B) = base_clut[i][2];  /* B übernimmt den Eintrag */
+    }
+    /* Zurücklesen (gleiche Reihenfolge, B liest und zählt weiter). Ältere Bitstreams
+     * (Tang Nano des Nutzers, 04.12.2026) kennen nur die 9-Bit-CLUT: 0xA7 wirkt nicht,
+     * die 24-Bit-Werte werden als 9 Bit gelesen (Gelb → dunkelrot, Grün → schwarz), und
+     * Lesen liefert nicht die CLUT (dort 0x04). Dann im 9-Bit-Modus neu schreiben. */
+    for (uint8_t i = 0; i < 16 && ok; i++) {
+        NKC_IO(PORT_CLUT_ADR) = i;
+        ok = NKC_IO(PORT_CLUT_R) == base_clut[i][0]
+          && NKC_IO(PORT_CLUT_G) == base_clut[i][1]
+          && NKC_IO(PORT_CLUT_B) == base_clut[i][2];
+    }
+    if (ok)
+        return;
+    for (uint8_t i = 0; i < 16; i++) {
+        /* 9 Bit: 0xA5 Bit 0 = R2, 0xA6 = R1 R0 G2 G1 G0 B2 B1 B0 */
+        uint8_t r = base_clut[i][0] >> 5, g = base_clut[i][1] >> 5, b = base_clut[i][2] >> 5;
+        NKC_IO(PORT_CLUT_ADR) = i;
+        NKC_IO(PORT_CLUT_R) = r >> 2;
+        NKC_IO(PORT_CLUT_B) = (uint8_t)(((r & 3) << 6) | (g << 3) | b);
+    }
+    clut_9bit = true;
+}
+
 void gfx_init(bool color)
 {
     color_mode = color;
     fg_shadow = -1;
     gdp_init();
     if (color_mode) {
+        set_base_colors();
         set_bg(C_BLACK);
         set_fg(C_WHITE);
     }
@@ -368,6 +422,11 @@ bool gfx_has_timer(void)
 void gfx_ignore_vsync(void)
 {
     ignore_vsync = true;
+}
+
+bool gfx_clut_9bit(void)
+{
+    return clut_9bit;
 }
 
 bool gfx_uses_timer(void)
