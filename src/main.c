@@ -299,7 +299,7 @@ static void entry_start(long ticks)
     memset(entry_name, ' ', HS_NAME);
     entry_name[HS_NAME] = 0;
     memcpy(entry_name, last_name, strlen(last_name));
-    entry_rank = hs_add(game_score(), entry_name);
+    entry_rank = hs_add(game_score(), game_section(), entry_name);
     entry_pos = 0;
     entry_typed = false;
     entry_confirm = false;
@@ -575,10 +575,39 @@ static void draw_title(long st)
 }
 
 /* Bestenliste: 10 Zeilen, Platz mark hervorgehoben (Rolle und Pfeile – auch in SW
- * erkennbar), cursor >= 0: Eingabeposition im Namen unterstreichen */
+ * erkennbar), cursor >= 0: Eingabeposition im Namen unterstreichen. Rechts neben den
+ * Punkten der erreichte Abschnitt als Schild wie im Boden und in der
+ * Fortschrittsanzeige (Kasten 24 × 12, Nummer 0x11; unbekannt: „-“). */
 #define HS_ROW_Y0   186
 #define HS_ROW_DY    18
-#define HS_ROW_X    ((GDP_WIDTH - HS_LINE_LEN * 12) / 2)
+#define HS_SIGN_W    24
+#define HS_SIGN_H    12
+#define HS_SIGN_DX  (HS_LINE_LEN * 12 + 12)                 /* Schild hinter den Punkten */
+#define HS_ROW_W    (HS_SIGN_DX + HS_SIGN_W)
+#define HS_ROW_X    ((GDP_WIDTH - HS_ROW_W) / 2)
+
+/* Schild mit dem Abschnitt neben der Zeile y (Text 0x22: Ziffern in y+2..y+15) */
+static void draw_hs_sign(int16_t y, uint8_t section)
+{
+    int16_t x = HS_ROW_X + HS_SIGN_DX, b = (int16_t)(y + 3);
+    gfx_move(x, b);
+    gfx_to(x + HS_SIGN_W, b);
+    gfx_to(x + HS_SIGN_W, b + HS_SIGN_H);
+    gfx_to(x, b + HS_SIGN_H);
+    gfx_to(x, b);
+    char t[4];
+    int n = 0;
+    if (!section)
+        t[n++] = '-';
+    if (section >= 100)
+        t[n++] = (char)('0' + section / 100);
+    if (section >= 10)
+        t[n++] = (char)('0' + section / 10 % 10);
+    if (section)
+        t[n++] = (char)('0' + section % 10);
+    t[n] = 0;
+    gfx_text((int16_t)(x + HS_SIGN_W / 2 - n * 3), (int16_t)(b + 2), 0x11, t);
+}
 
 static void draw_list(const char *title, int mark, int cursor, long st)
 {
@@ -588,9 +617,11 @@ static void draw_list(const char *title, int mark, int cursor, long st)
         int16_t y = (int16_t)(HS_ROW_Y0 - i * HS_ROW_DY);
         gfx_role(i == mark ? ROLE_TITLE : ROLE_HUD);
         gfx_text(HS_ROW_X, y, 0x22, hs_line(i));
+        if (i < hs_count())
+            draw_hs_sign(y, hs_get(i)->section);
         if (i == mark) {
             gfx_text(HS_ROW_X - 30, y, 0x22, ">");
-            gfx_text(HS_ROW_X + HS_LINE_LEN * 12 + 18, y, 0x22, "<");
+            gfx_text(HS_ROW_X + HS_ROW_W + 18, y, 0x22, "<");
             if (cursor >= 0 && ((st >> 3) & 1)) {      /* blinkt (0,3 s) */
                 int16_t x = (int16_t)(HS_ROW_X + (HS_LINE_NAME + cursor) * 12);
                 /* in der Unterlängenzeile (Zeichenzeile 0 = y, y+1): darunter folgt
@@ -842,7 +873,7 @@ int main(int argc, char **argv)
                     /* reiner Autopilot (-A ohne Zahl) kommt nicht in die Bestenliste */
                     bool entry = !(opt.autopilot && !opt.autopilot_frames) &&
                                  start_sec == 0 && !opt.invulnerable &&
-                                 hs_rank(game_score()) >= 0;
+                                 hs_rank(game_score(), game_section()) >= 0;
                     if (entry) {
                         if (ot >= ENTRY_DELAY || (start && ot >= LOCK_TICKS))
                             entry_start(ticks);
@@ -921,7 +952,7 @@ int main(int argc, char **argv)
                 /* -L bzw. reiner Autopilot: kommt nie in die Liste (Nutzer wunderte sich) */
                 text_center(120, 0x11, "Testspiel: Nicht in der Bestenliste");
                 text_center(106, 0x11, "Feuer oder Sprung: neues Spiel");
-            } else if (hs_rank(game_score()) >= 0) {
+            } else if (hs_rank(game_score(), game_section()) >= 0) {
                 text_center(120, 0x11, "Ein Platz in der Bestenliste!");
             } else {
                 text_center(120, 0x11, "Feuer oder Sprung: neues Spiel");

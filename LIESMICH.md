@@ -150,7 +150,9 @@ Man beginnt mit 3 Leben. Alle 10000 Punkte gibt es ein Extraleben (höchstens 9)
 ### Bestenliste
 
 Die zehn besten Spiele stehen in der Datei **`BUGGY.HS`** auf dem Laufwerk, von dem
-das Programm geladen wurde. Namen haben bis zu 8 Zeichen.
+das Programm geladen wurde. Namen haben bis zu 8 Zeichen. Neben den Punkten steht als
+Schild der erreichte Abschnitt; bei gleichen Punkten liegt der höhere Abschnitt vorn.
+Einträge aus älteren Fassungen haben keinen Abschnitt („-“).
 - Mit der Tastatur tippt man den Namen einfach.
 - Mit dem Joystick wählt man mit hoch/runter das Zeichen und mit links/rechts die
   Stelle. Feuer auf einer Leerstelle und noch einmal Feuer beenden die Eingabe.

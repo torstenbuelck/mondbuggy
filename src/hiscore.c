@@ -5,9 +5,11 @@
  *
  * Dateiformat (eine JADOS-Datei aus einem Sektor zu 1024 Byte, Rest 0):
  *   0..3   „MBHS“
- *   4      Version (2; Version 1 hatte 3-Zeichen-Kürzel)
+ *   4      Version (3; Version 2 ohne Abschnitt wird weiter gelesen, Version 1 hatte
+ *          3-Zeichen-Kürzel)
  *   5      Anzahl Einträge (0..10)
- *   6..    10 Einträge zu 14 Byte: Name 8 Zeichen + 0, Füllbyte, Punkte 32 Bit (big endian)
+ *   6..    10 Einträge zu 14 Byte: Name 8 Zeichen + 0, erreichter Abschnitt (Version 2:
+ *          Füllbyte, wird als 0 = unbekannt gelesen), Punkte 32 Bit (big endian)
  *   danach Prüfsumme: Summe der Bytes davor (16 Bit) XOR 0x4D42
  * Ungültige Dateien werden ignoriert (Startliste) und beim nächsten Speichern ersetzt.
  */
@@ -21,7 +23,8 @@
 #endif
 
 #define HS_MAGIC   "MBHS"
-#define HS_VERSION 2
+#define HS_VERSION 3
+#define HS_VERSION_OLD 2          /* ohne Abschnitt */
 #define HS_SUM_XOR 0x4D42u
 #define HS_BUFSIZE 1024u            /* ein Sektor */
 
@@ -32,6 +35,12 @@ typedef struct {
     hs_entry_t e[HS_COUNT];
     uint16_t   sum;
 } __attribute__((packed)) hs_file_t;
+
+#ifdef __m68k__
+/* Dateiformat: Eintrag 14 Byte, Abschnitt im früheren Füllbyte (Version 2 unverändert) */
+_Static_assert(sizeof(hs_entry_t) == 14 && offsetof(hs_entry_t, section) == 9 &&
+               offsetof(hs_entry_t, score) == 10, "hs_entry_t: Dateiformat");
+#endif
 
 static hs_entry_t list[HS_COUNT];
 static int        count;
@@ -56,7 +65,7 @@ static uint16_t checksum(const hs_file_t *f)
     return (uint16_t)(s ^ HS_SUM_XOR);
 }
 
-/* Startliste ohne Datei: Claude legt vor */
+/* Startliste ohne Datei: Claude legt vor (ohne Abschnitt, wie ein alter Eintrag) */
 static void default_list(void)
 {
     memset(list, 0, sizeof(list));
@@ -76,17 +85,24 @@ static bool name_ok(const char *n)
 static bool parse(void)
 {
     const hs_file_t *f = &buf.f;
-    if (memcmp(f->magic, HS_MAGIC, 4) || f->version != HS_VERSION ||
+    if (memcmp(f->magic, HS_MAGIC, 4) ||
+        (f->version != HS_VERSION && f->version != HS_VERSION_OLD) ||
         f->count > HS_COUNT || f->sum != checksum(f))
         return false;
-    for (int i = 0; i < f->count; i++) {
+    for (int i = 0; i < f->count; i++)
         if (!name_ok(f->e[i].name))
             return false;
-        if (i && f->e[i].score > f->e[i - 1].score)
-            return false;
-    }
     memcpy(list, f->e, sizeof(list));
     count = f->count;
+    for (int i = 0; i < count; i++) {
+        if (f->version == HS_VERSION_OLD)
+            list[i].section = 0;        /* Füllbyte: Abschnitt unbekannt */
+        /* Reihenfolge wie hs_rank: Punkte, dann Abschnitt */
+        if (i && (list[i].score > list[i - 1].score ||
+                  (list[i].score == list[i - 1].score &&
+                   list[i].section > list[i - 1].section)))
+            return false;
+    }
     return true;
 }
 
@@ -234,19 +250,20 @@ int  hs_count(void)         { return count; }
 uint32_t hs_best(void)      { return count ? list[0].score : 0; }
 const hs_entry_t *hs_get(int i) { return &list[i]; }
 
-int hs_rank(uint32_t score)
+int hs_rank(uint32_t score, uint8_t section)
 {
     if (!score)
         return -1;
-    for (int i = 0; i < count; i++)
-        if (score > list[i].score)      /* bei Gleichstand bleibt der ältere vorn */
+    for (int i = 0; i < count; i++)     /* ganz gleich: der ältere bleibt vorn */
+        if (score > list[i].score ||
+            (score == list[i].score && section > list[i].section))
             return i;
     return count < HS_COUNT ? count : -1;
 }
 
-int hs_add(uint32_t score, const char *name)
+int hs_add(uint32_t score, uint8_t section, const char *name)
 {
-    int r = hs_rank(score);
+    int r = hs_rank(score, section);
     if (r < 0)
         return -1;
     int last = count < HS_COUNT ? count : HS_COUNT - 1;
@@ -255,6 +272,7 @@ int hs_add(uint32_t score, const char *name)
     if (count < HS_COUNT)
         count++;
     list[r].score = score;
+    list[r].section = section;
     hs_set_name(r, name);
     return r;
 }
@@ -309,7 +327,7 @@ static void make_lines(void)
                 s /= 10;
             } while (s && k >= HS_LINE_NAME + HS_NAME + 1);
         } else {
-            memcpy(l + HS_LINE_NAME, "---", HS_NAME);
+            memcpy(l + HS_LINE_NAME, "---", 3);
         }
     }
     lines_ok = true;

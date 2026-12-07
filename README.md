@@ -150,7 +150,9 @@ You start with 3 lives and get an extra life every 10000 points (up to 9).
 ### High scores
 
 The ten best games are stored in the file **`BUGGY.HS`** on the drive the program was
-loaded from. Names have up to 8 characters.
+loaded from. Names have up to 8 characters. Next to the score, a sign shows the section
+reached; with equal scores the higher section ranks first. Entries from older versions
+have no section ("-").
 - With the keyboard, simply type the name.
 - With the joystick, up/down selects the character and left/right moves to the next
   position. Fire on an empty position, then fire again, finishes the entry.
