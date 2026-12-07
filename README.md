@@ -51,8 +51,10 @@ The Tang Nano's 68020 build decodes I/O addresses like the 68000, so the normal
 binary (`CPU=2`) is the right one there. `CPU=4` is only for a real 68020 card and has
 not been tried on hardware yet.
 
-A real 68008 with original GDP ran an earlier version flicker-free, but slowly; the
-current version with the fixed frame rate (see below) has not been tried there yet.
+On a real 68008 with original GDP (`build/cpu1/buggy.68k`) the game runs flicker-free
+and at the right speed, but noticeably less smoothly: each picture stays for three to
+four vertical syncs (a little over 12 pictures per second, fixed frame rate see below).
+As on the 68000 it starts without music. Tested on a real 68008 with original GDP.
 
 An FPGA GDP (e.g. a Tang Nano used as a GDP card in a real NKC) is recognised through
 the operating system's setting: DIL switch 6 (0x40) on the KEY card must be on. Otherwise
@@ -172,7 +174,7 @@ If the file cannot be written, the table is kept only until the program ends.
 | `-V` | ignore VSync (tests the fallback frame timing via the FPGA timer) |
 | `-W` / `-K` | original GDP: erase the last picture instead of clearing the page (`-W` forces it, also on the FPGA GDP; `-K` clears with the picture switched off, flickers). Built in with `REC=1`. |
 | `-X` | report each start-up step on the console (troubleshooting) |
-| `-N<n>` | original GDP: fixed frame rate, each picture stays n vertical syncs and the game logic runs n steps per picture, so the game keeps its speed on slower machines. Chosen automatically (only goes up); `-N` sets it. Built in with `REC=1`. |
+| `-N<n>` | original GDP: fixed frame rate, each picture stays n vertical syncs and the game logic runs n steps per picture, so the game keeps its speed on slower machines. Chosen automatically (only goes up); `-N` sets it. The 68008 version (`cpu1`) uses 3 by default (smoothest to play there), `-N0` switches to automatic. Built in with `REC=1`. |
 
 When the program ends, it prints the score and the section reached. With `-I`, `-P`
 and in test runs (`-A`, `-F`, `-X`) the full report follows: statistics, run time,

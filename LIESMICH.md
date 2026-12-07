@@ -51,9 +51,10 @@ Die 68020-Fassung des Tang Nano spricht die Ein-/Ausgabe wie der 68000 an. Dort 
 also das normale Programm (`CPU=2`) richtig. `CPU=4` gilt nur für eine echte
 68020-Karte. Diese Fassung ist bisher nicht auf Hardware erprobt.
 
-Auf einem echten 68008 mit originaler GDP lief eine frühere Fassung flackerfrei, aber
-langsam. Die jetzige Fassung mit festem Bildtakt (siehe unten) ist dort noch nicht
-erprobt.
+Auf einem echten 68008 mit originaler GDP (`build/cpu1/buggy.68k`) läuft das Spiel
+flackerfrei und im richtigen Tempo, aber deutlich ruckeliger: Jedes Bild steht drei bis
+vier VSyncs lang (gut 12 Bilder/s, fester Bildtakt siehe unten). Wie auf dem 68000
+beginnt es ohne Musik. Erprobt auf einem echten 68008 mit originaler GDP.
 
 Eine FPGA-GDP (z. B. ein Tang Nano als GDP-Karte in einem echten NKC) erkennt das Spiel
 über die Einstellung des Grundprogramms: DIL-Schalter 6 (0x40) auf der KEY-Karte muss an
@@ -173,7 +174,7 @@ Lässt sich die Datei nicht schreiben, gilt die Liste nur bis zum Programmende.
 | `-V` | VSync nicht nutzen (Ersatztakt über den FPGA-Timer testen) |
 | `-W` / `-K` | originale GDP: letztes Bild radieren statt die Seite zu löschen (`-W` erzwingt es, auch mit FPGA-GDP; `-K` löscht mit abgeschaltetem Bild, flackert). Eingebaut mit `REC=1`. |
 | `-X` | jeden Startschritt auf der Konsole melden (Fehlersuche) |
-| `-N<n>` | originale GDP: fester Bildtakt, jedes Bild steht n VSyncs, die Spiellogik rechnet n Schritte je Bild – so behält das Spiel auf langsameren Rechnern sein Tempo. Wird automatisch gewählt (steigt nur); `-N` gibt n vor. Eingebaut mit `REC=1`. |
+| `-N<n>` | originale GDP: fester Bildtakt, jedes Bild steht n VSyncs, die Spiellogik rechnet n Schritte je Bild – so behält das Spiel auf langsameren Rechnern sein Tempo. Wird automatisch gewählt (steigt nur); `-N` gibt n vor. Die 68008-Fassung (`cpu1`) nimmt ohne Angabe 3 (spielt sich dort am ruhigsten), `-N0` schaltet auf automatisch. Eingebaut mit `REC=1`. |
 
 Am Ende nennt das Programm die Punkte und den erreichten Abschnitt. Mit `-I`, `-P` und
 bei Testläufen (`-A`, `-F`, `-X`) folgt die ganze Endmeldung: Statistik, Laufzeit,

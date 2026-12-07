@@ -78,9 +78,21 @@ typedef struct {
     bool title;         /* -T */
     long start_sec;     /* -L<n>: in Abschnitt n beginnen (0/1 = vorn, 2 = Kreisel, …) */
     bool invulnerable;  /* -U */
-    int  vsyncs;        /* -N<n>: fester Bildtakt mit n VSyncs je Bild (0 = automatisch) */
+    int  vsyncs;        /* -N<n>: fester Bildtakt mit n VSyncs je Bild (0 = automatisch,
+                           -1 = nicht angegeben: VSYNCS_DEFAULT) */
     bool trace;         /* -X: Startschritte melden (Fehlersuche) */
 } options_t;
+
+/*
+ * Fester Bildtakt ohne -N: Auf dem 68008 (originale GDP) ging die Automatik auf N = 4
+ * (11 Bilder/s); N = 3 fühlte sich beim Spielen am besten an, auch mit gelegentlich
+ * zu späten Bildern (Nutzer, 6.12.2026). -N0 schaltet die Automatik wieder ein.
+ */
+#if CPU == 1
+#define VSYNCS_DEFAULT 3
+#else
+#define VSYNCS_DEFAULT 0
+#endif
 
 /* Zahl direkt hinter der Option (-F1500) oder als nächstes Argument (-F 1500) */
 static long num_arg(const char *a, int argc, char **argv, int *i)
@@ -128,7 +140,7 @@ static int split_cmdline(int argc, char **argv, char ***out)
 static options_t parse_args(int argc, char **argv)
 {
     argc = split_cmdline(argc, argv, &argv);
-    options_t o = { .mode = -1 };   /* übrige Felder 0 bzw. false */
+    options_t o = { .mode = -1, .vsyncs = -1 };   /* übrige Felder 0 bzw. false */
     for (int i = 0; i < argc; i++) {
         const char *a = argv[i];
         if (!a || a[0] != '-')
@@ -684,7 +696,8 @@ int main(int argc, char **argv)
     if (opt.no_vsync)
         gfx_ignore_vsync();
     gfx_erase_mode((int8_t)opt.erase);
-    gfx_force_vsyncs((uint8_t)(opt.vsyncs < 0 ? 0 : opt.vsyncs > 9 ? 9 : opt.vsyncs));
+    gfx_force_vsyncs((uint8_t)(opt.vsyncs < 0 ? VSYNCS_DEFAULT
+                               : opt.vsyncs > 9 ? 9 : opt.vsyncs));
     gfx_init(color);
     if (opt.force_hz)
         gfx_force_rate((uint8_t)opt.force_hz);
@@ -1019,12 +1032,13 @@ int main(int argc, char **argv)
     if (gfx_fixed_rate())
         iprintf("Fester Bildtakt: %u VSyncs je Bild (%s), zu spaet (aufgeholt) %lu\r\n"
                 "Bilder mit 1/2/3/4/mehr VSyncs: %lu %lu %lu %lu %lu\r\n",
-                gfx_frame_vsyncs(), gfx_frame_vsyncs_forced() ? "vorgegeben" : "automatisch",
+                gfx_frame_vsyncs(), !gfx_frame_vsyncs_forced() ? "automatisch"
+                                    : opt.vsyncs > 0 ? "vorgegeben" : "Standard 68008",
                 (unsigned long)gfx_frames_late(),
                 (unsigned long)gfx_frames_with(1), (unsigned long)gfx_frames_with(2),
                 (unsigned long)gfx_frames_with(3), (unsigned long)gfx_frames_with(4),
                 (unsigned long)gfx_frames_with(5));
-    else if (opt.vsyncs)
+    else if (opt.vsyncs > 0)
         iprintf("-N wirkungslos: fester Bildtakt nur mit originaler GDP (REC-Fassung)\r\n");
     if (gfx_erasing())
         iprintf("Seite radieren statt loeschen: Protokoll bis %u Byte, %lu mal geloescht\r\n",
